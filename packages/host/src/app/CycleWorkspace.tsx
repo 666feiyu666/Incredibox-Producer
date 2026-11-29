@@ -1,0 +1,599 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_DEVICE_CAPABILITIES,
+  SIM_CAPABILITIES,
+  VERSION_PRESETS,
+  addClip,
+  blockingIssues,
+  cloneComposition,
+  compileComposition,
+  compositionDurationSec,
+  describeIssueLocation,
+  duplicateClip,
+  durationMismatch,
+  expandClipRepeats,
+  moveClipById,
+  planExecution,
+  removeClip,
+  setClipName,
+  setClipRepeat,
+  setFocusRanges,
+  setSlotIcon,
+  setSlotMuteRanges,
+  setTitle,
+  setVersionId,
+  totalCycleCount,
+  type CompositionPlayMode,
+  type CycleComposition,
+  type CycleRange,
+  type FocusRange,
+  type RuntimeOptions,
+  type ValidationIssue,
+} from '@ic/shared';
+import { LogPanel, ProbePanel, Settings, SidePanel, type SideTab } from '../components/SidePanel.tsx';
+import { Arrangement } from '../components/Arrangement.tsx';
+import { CycleEditor, type EditorTool } from '../components/CycleEditor.tsx';
+import { Badge, Button, NumberInput, Panel, Select, TextInput, cx } from '../components/ui.tsx';
+import { useCycleProject } from './useCycleProject.ts';
+import type { BridgeApi } from './useBridge.ts';
+
+let runSeq = 0;
+function nextRunId(): string {
+  runSeq += 1;
+  return `run${Date.now().toString(36)}${runSeq.toString(36)}`;
+}
+
+function IssueList({ issues, project }: { issues: ValidationIssue[]; project: CycleComposition }) {
+  if (issues.length === 0) {
+    return <div className="px-3 py-2 text-[11px] text-emerald-400/80">没有发现问题</div>;
+  }
+  return (
+    <div className="space-y-1 p-2">
+      {issues.map((issue, index) => {
+        const location = describeIssueLocation(issue, project);
+        return (
+          <div
+            key={`${issue.code}-${index}`}
+            className={cx(
+              'rounded-md border px-2 py-1.5 text-[10.5px] leading-relaxed',
+              issue.severity === 'error'
+                ? 'border-rose-900/70 bg-rose-950/40 text-rose-200'
+                : 'border-amber-900/60 bg-amber-950/30 text-amber-200',
+            )}
+          >
+            <div className="mb-0.5 flex items-center gap-1.5">
+              <Badge tone={issue.severity === 'error' ? 'rose' : 'amber'}>
+                {issue.severity === 'error' ? '阻塞' : '提示'}
+              </Badge>
+              <code className="text-[9.5px] text-slate-500">{issue.code}</code>
+              {location && <span className="truncate text-[9.5px] text-slate-400">{location}</span>}
+            </div>
+            {issue.message}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function CycleWorkspace({
+  bridge,
+  options,
+  onOptions,
+}: {
+  bridge: BridgeApi;
+  options: RuntimeOptions;
+  onOptions: (patch: Partial<RuntimeOptions>) => void;
+}) {
+  const store = useCycleProject();
+  const { project } = store;
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [tool, setTool] = useState<EditorTool>('select');
+  const [snap, setSnap] = useState(true);
+  const [tab, setTab] = useState<SideTab>('inspect');
+  const [banner, setBanner] = useState<{ tone: 'cyan' | 'rose' | 'amber'; text: string } | null>(null);
+  const [durationInput, setDurationInput] = useState<string>('');
+  const playingSnapshot = useRef<string | null>(null);
+
+  const durationSec = project.timing.confirmed ? project.timing.referenceDurationSec : null;
+  const measuredSec = bridge.guest?.loopDuration && bridge.guest.loopDuration > 0 ? bridge.guest.loopDuration : null;
+
+  const selectedClip = useMemo(() => {
+    const byId = project.clips.find((clip) => clip.id === selectedClipId);
+    return byId ?? project.clips[0] ?? null;
+  }, [project, selectedClipId]);
+
+  useEffect(() => {
+    if (project.clips.length > 0 && !project.clips.some((clip) => clip.id === selectedClipId)) {
+      setSelectedClipId(project.clips[0]!.id);
+    }
+  }, [project, selectedClipId]);
+
+  useEffect(() => {
+    if (durationInput === '' && project.timing.referenceDurationSec !== null) {
+      setDurationInput(project.timing.referenceDurationSec.toFixed(2));
+    }
+  }, [project.timing.referenceDurationSec, durationInput]);
+
+  const validation = useMemo(() => compileComposition(project).issues, [project]);
+  const capabilities = bridge.guest?.adapterKind === 'sim' ? SIM_CAPABILITIES : DEFAULT_DEVICE_CAPABILITIES;
+
+  const arrangeExecution = useMemo(
+    () => planExecution(compileComposition(project), capabilities, { mode: 'arrange' }),
+    [project, capabilities],
+  );
+  const recordExecution = useMemo(
+    () => planExecution(compileComposition(project), capabilities, { mode: 'record' }),
+    [project, capabilities],
+  );
+
+  const tick = bridge.tick;
+  const playing = tick?.playing ?? false;
+  const cursor = tick?.cursor ?? null;
+
+  const blockers = useMemo(() => {
+    const list: string[] = [];
+    if (!bridge.guest) list.push('游戏未连接：连接后才能试听/演奏（编辑与保存不受影响）');
+    if (project.clips.length === 0) list.push('空作品：至少需要一张卡片');
+    if (!project.timing.confirmed) list.push('循环时长未确认：先在顶部采用校准值');
+    const blocking = blockingIssues(arrangeExecution.issues);
+    if (blocking.length > 0) list.push(`存在 ${blocking.length} 个阻塞级问题（见右侧「检视」）`);
+    return list;
+  }, [bridge.guest, project.clips.length, project.timing.confirmed, arrangeExecution.issues]);
+
+  const recordBlockers = useMemo(() => {
+    const list = [...blockers];
+    const blocking = blockingIssues(recordExecution.issues);
+    if (blocking.length > 0) list.push(`录制规划有 ${blocking.length} 个阻塞项（含录制上限）`);
+    return list;
+  }, [blockers, recordExecution.issues]);
+
+  const sendPlay = useCallback(
+    (mode: CompositionPlayMode) => {
+      const snapshot = cloneComposition(store.project);
+      const runId = nextRunId();
+      playingSnapshot.current = JSON.stringify(snapshot);
+      bridge.send({
+        type: 'composition:play',
+        runId,
+        composition: snapshot,
+        mode,
+        ...(selectedClip ? { startClipId: selectedClip.id } : {}),
+        options,
+      });
+    },
+    [bridge, options, selectedClip, store.project],
+  );
+
+  const stop = useCallback(() => {
+    bridge.send({ type: 'composition:stop' });
+    playingSnapshot.current = null;
+  }, [bridge]);
+
+  // ---- 编辑接线：每次调用 = 一次用户动作 = 一次撤销 ----
+  const updateMutes = useCallback(
+    (clipId: string, slotIndex: number, ranges: CycleRange[]) => {
+      store.update((current) => setSlotMuteRanges(current, clipId, slotIndex, ranges).composition, `静音区间 S${slotIndex + 1}`);
+    },
+    [store],
+  );
+
+  const updateFocus = useCallback(
+    (clipId: string, ranges: FocusRange[]) => {
+      const result = setFocusRanges(store.project, clipId, ranges);
+      if (!result.accepted) {
+        setBanner({ tone: 'rose', text: result.issues[0]?.message ?? '突出区间被拒绝' });
+        return;
+      }
+      store.update((current) => {
+        const applied = setFocusRanges(current, clipId, ranges);
+        return applied.accepted ? applied.composition : current;
+      }, '突出区间');
+    },
+    [store],
+  );
+
+  const setIcon = useCallback(
+    (clipId: string, slotIndex: number, iconId: number | null) => {
+      const result = setSlotIcon(store.project, clipId, slotIndex, iconId);
+      if (!result.accepted) {
+        setBanner({ tone: 'rose', text: result.issues[0]?.message ?? '音色被拒绝' });
+        return;
+      }
+      store.update((current) => {
+        const applied = setSlotIcon(current, clipId, slotIndex, iconId);
+        return applied.accepted ? applied.composition : current;
+      }, `音色 S${slotIndex + 1}`);
+    },
+    [store],
+  );
+
+  const changeRepeat = useCallback(
+    (clipId: string, repeat: number) => {
+      const result = setClipRepeat(store.project, clipId, Math.round(repeat));
+      if (!result.accepted) {
+        setBanner({ tone: 'rose', text: result.issues[0]?.message ?? '重复轮数被拒绝' });
+        return;
+      }
+      store.commit(result.composition, '重复轮数');
+    },
+    [store],
+  );
+
+  const dirtyWhilePlaying = useMemo(() => {
+    if (!playing || playingSnapshot.current === null) return false;
+    return playingSnapshot.current !== JSON.stringify(project);
+  }, [playing, project]);
+
+  // ---- 键盘 ----
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      const meta = event.ctrlKey || event.metaKey;
+      if (meta && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) store.redo();
+        else store.undo();
+        return;
+      }
+      if (meta && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        store.redo();
+        return;
+      }
+      if (event.code === 'Space') {
+        event.preventDefault();
+        if (playing) stop();
+        else if (selectedClip) sendPlay('arrange');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [playing, selectedClip, sendPlay, stop, store]);
+
+  useEffect(() => {
+    if (!bridge.mix) return;
+    const tone = bridge.mix.phase === 'error' ? 'rose' : bridge.mix.phase === 'done' ? 'cyan' : 'amber';
+    setBanner({ tone, text: `录制 · ${bridge.mix.phase}${bridge.mix.message ? ` — ${bridge.mix.message}` : ''}` });
+  }, [bridge.mix]);
+
+  const totalCycles = totalCycleCount(project);
+  const totalSec = compositionDurationSec(project);
+
+  const saveLabel =
+    store.saveState === 'saving'
+      ? '保存中…'
+      : store.saveState === 'saved'
+        ? '已保存'
+        : store.saveState === 'failed'
+          ? '保存失败'
+          : store.pendingMigration
+            ? '迁移待确认（暂不落盘）'
+            : '未修改';
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* 顶栏 */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-800 bg-slate-950/80 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-500 text-[13px] font-black text-slate-950">
+            IB
+          </span>
+          <div className="leading-tight">
+            <div className="text-[11px] font-semibold tracking-[0.16em] text-cyan-300">循环片段编排</div>
+            <div className="text-[10px] text-slate-500">一个片段 = 游戏自身的一轮循环</div>
+          </div>
+        </div>
+
+        <TextInput
+          value={project.title}
+          onChange={(event) => store.update((p) => setTitle(p, event.target.value), '作品标题')}
+          className="w-52"
+          placeholder="作品名称"
+        />
+        <Select
+          value={project.versionId}
+          onChange={(event) => store.update((p) => setVersionId(p, event.target.value), '游戏版本')}
+        >
+          {VERSION_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.label}
+            </option>
+          ))}
+        </Select>
+
+        <div className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1 text-[10.5px] text-slate-400">
+          <span>单循环</span>
+          {durationSec !== null ? (
+            <span className="text-slate-200">{durationSec.toFixed(2)}s</span>
+          ) : (
+            <span className="text-amber-400">未确认（相对 0–100%）</span>
+          )}
+          <Badge tone={project.timing.confirmed ? 'cyan' : 'amber'}>{project.timing.source}</Badge>
+          <NumberInput
+            className="w-16 px-1 py-0.5 text-[10.5px]"
+            value={durationInput}
+            min={0.1}
+            step={0.01}
+            onChange={(event) => setDurationInput(event.target.value)}
+            title="实测的循环时长（秒）"
+          />
+          <Button
+            variant="ghost"
+            className="px-1.5 py-0.5 text-[10px]"
+            onClick={() => {
+              const value = Number(durationInput);
+              if (!Number.isFinite(value) || value <= 0) {
+                setBanner({ tone: 'rose', text: '循环时长必须是正数（秒）' });
+                return;
+              }
+              store.adoptDuration(value, measuredSec !== null && Math.abs(measuredSec - value) < 1e-6 ? 'measured' : 'manual');
+              setBanner({ tone: 'cyan', text: `已采用循环时长 ${value.toFixed(2)}s：区间相对位置保持不变` });
+            }}
+          >
+            采用
+          </Button>
+          {measuredSec !== null && durationMismatch(project.timing.referenceDurationSec, measuredSec) && (
+            <Button
+              variant="active"
+              className="px-1.5 py-0.5 text-[10px]"
+              title="实测值与作品参考值相差超过容差"
+              onClick={() => {
+                store.adoptDuration(measuredSec, 'measured');
+                setDurationInput(measuredSec.toFixed(2));
+                setBanner({ tone: 'amber', text: `已改用实测 ${measuredSec.toFixed(2)}s（播放前需重新校准）` });
+              }}
+            >
+              改用实测 {measuredSec.toFixed(2)}s
+            </Button>
+          )}
+        </div>
+
+        <div className="ml-auto flex items-center gap-2 text-[10.5px] text-slate-400">
+          <Badge tone={store.saveState === 'failed' ? 'rose' : store.saveState === 'saved' ? 'cyan' : 'slate'}>
+            {saveLabel}
+          </Badge>
+          <Badge tone={bridge.guest ? 'cyan' : 'rose'}>{bridge.guest ? `游戏 ${bridge.guest.adapterKind}` : '未连接'}</Badge>
+          <Badge tone={project.timing.confirmed ? 'slate' : 'amber'}>
+            {totalCycles} 轮{totalSec !== null ? ` · ${totalSec.toFixed(1)}s` : ''}
+          </Badge>
+          <Button variant="ghost" onClick={store.exportJson}>
+            ⇧ 导出
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={async () => {
+              const outcome = await store.importFromFile();
+              setBanner({ tone: outcome.ok ? 'cyan' : 'rose', text: outcome.message });
+            }}
+          >
+            ⇩ 导入
+          </Button>
+        </div>
+      </header>
+
+      {/* 迁移报告 */}
+      {store.pendingMigration && (
+        <div className="border-b border-amber-900/60 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="amber">旧谱迁移</Badge>
+            <span>
+              「{store.pendingMigration.legacy.title}」→ {store.pendingMigration.project.clips.length} 张卡片，
+              推算单循环 {store.pendingMigration.estimatedDurationSec?.toFixed(2) ?? '?'}s（未确认）
+            </span>
+            <span className="text-amber-400/80">
+              {store.pendingMigration.issues.filter((i) => i.severity === 'error').length} 个阻塞项 /{' '}
+              {store.pendingMigration.issues.filter((i) => i.severity === 'warning').length} 个提示
+            </span>
+            <Button variant="active" className="ml-auto" onClick={store.acceptMigration}>
+              接受迁移并写入 v2
+            </Button>
+            <Button variant="ghost" onClick={store.dismissMigration}>
+              放弃
+            </Button>
+          </div>
+          <div className="mt-1 max-h-28 overflow-auto">
+            <IssueList issues={store.pendingMigration.issues} project={store.pendingMigration.project} />
+          </div>
+        </div>
+      )}
+
+      {(store.loadError || store.saveError || banner) && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/70 px-3 py-1.5 text-[11px]">
+          {store.loadError && (
+            <span className="flex items-center gap-2">
+              <Badge tone="rose">读取</Badge>
+              <span className="text-rose-200">{store.loadError}</span>
+              <Button variant="ghost" onClick={store.clearLoadError}>
+                知道了
+              </Button>
+            </span>
+          )}
+          {store.saveError && (
+            <span className="flex items-center gap-2">
+              <Badge tone="rose">保存</Badge>
+              <span className="text-rose-200">{store.saveError}</span>
+            </span>
+          )}
+          {banner && (
+            <span className="flex items-center gap-2">
+              <Badge tone={banner.tone}>{banner.tone === 'rose' ? '错误' : banner.tone === 'amber' ? '提示' : '完成'}</Badge>
+              <span className="text-slate-300">{banner.text}</span>
+              <Button variant="ghost" onClick={() => setBanner(null)}>
+                关闭
+              </Button>
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* 传输条 */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/50 px-3 py-2">
+        <Button variant="primary" disabled={blockers.length > 0} onClick={() => sendPlay('once')} title={blockers[0] ?? '从循环起点试听一次'}>
+          ▶ 试听一次
+        </Button>
+        <Button disabled={blockers.length > 0} onClick={() => sendPlay('loop')} title={blockers[0] ?? '无限重复本片段的一个循环'}>
+          ↻ 循环试听
+        </Button>
+        <Button
+          disabled={blockers.length > 0}
+          onClick={() => sendPlay('arrange')}
+          title={blockers[0] ?? '从选中片段开始，播放到作品结尾'}
+        >
+          ⏵ 从此片段播放
+        </Button>
+        <Button variant={playing ? 'danger' : 'default'} disabled={!playing} onClick={stop}>
+          ⏹ 停止
+        </Button>
+        <span className="mx-0.5 h-5 w-px bg-slate-800" />
+        <Button
+          variant="active"
+          disabled={recordBlockers.length > 0 || playing}
+          onClick={() => sendPlay('record')}
+          title={recordBlockers[0] ?? '按同一份作品快照演奏，并在循环起点同步开始录制'}
+        >
+          ⏺ 整曲录制
+        </Button>
+        <Button onClick={() => bridge.send({ type: 'stage:clear' })} disabled={!bridge.guest} title="清空游戏舞台（会暂时失去循环时钟）">
+          ⌫ 清空舞台
+        </Button>
+
+        <div className="ml-auto flex flex-wrap items-center gap-2 text-[10.5px] text-slate-400">
+          {tick?.mode === 'arming' && <Badge tone="amber">准备角色 / 等待循环开始</Badge>}
+          {cursor && (
+            <>
+              <Badge tone="cyan">
+                播放：{cursor.clipName ?? cursor.clipId} · 第 {cursor.repeatIndex + 1}/{cursor.repeatCount} 次
+              </Badge>
+              <span>
+                全曲第 {cursor.cycleIndex + 1}/{cursor.totalCycles} 轮
+              </span>
+            </>
+          )}
+          {tick && <span>循环内 {Math.round((tick.progress ?? 0) * 100)}%</span>}
+          {dirtyWhilePlaying && <Badge tone="amber">修改将在下次播放生效</Badge>}
+          {blockers.length > 0 && (
+            <span className="max-w-[420px] truncate text-rose-300" title={blockers.join('\n')}>
+              不可播放：{blockers[0]}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 gap-2.5 p-2.5">
+        <section className="flex min-w-0 flex-1 flex-col gap-2.5">
+          <Arrangement
+            project={project}
+            selectedClipId={selectedClip?.id ?? null}
+            issues={validation}
+            durationSec={durationSec}
+            onSelect={setSelectedClipId}
+            onAdd={() => {
+              const result = addClip(project);
+              if (!result.clipId) {
+                setBanner({ tone: 'rose', text: '无法新建片段：已达到总轮数上限' });
+                return;
+              }
+              store.commit(result.composition, '新建片段');
+              setSelectedClipId(result.clipId);
+            }}
+            onDuplicate={(clipId) => {
+              const result = duplicateClip(project, clipId);
+              if (!result || !result.clipId) {
+                setBanner({ tone: 'rose', text: '无法复制片段：已达到总轮数上限' });
+                return;
+              }
+              store.commit(result.composition, '复制片段');
+              setSelectedClipId(result.clipId);
+            }}
+            onDelete={(clipId) => {
+              store.commit(removeClip(project, clipId), '删除片段');
+            }}
+            onRename={(clipId, name) => store.update((p) => setClipName(p, clipId, name), '片段名称')}
+            onRepeat={changeRepeat}
+            onExpand={(clipId) => {
+              const result = expandClipRepeats(project, clipId);
+              if (!result) return;
+              store.commit(result.composition, '展开重复');
+              setSelectedClipId(result.clipIds[0] ?? null);
+            }}
+            onMove={(from, to) => {
+              const clip = project.clips[from];
+              if (!clip) return;
+              store.commit(moveClipById(project, clip.id, to), '调整顺序');
+            }}
+          />
+
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/40">
+            {selectedClip ? (
+              <CycleEditor
+                clip={selectedClip}
+                durationSec={durationSec}
+                snap={snap}
+                tool={tool}
+                onTool={setTool}
+                onToggleSnap={() => setSnap((v) => !v)}
+                onSetIcon={(slotIndex, iconId) => setIcon(selectedClip.id, slotIndex, iconId)}
+                onSetMutes={(slotIndex, ranges) => updateMutes(selectedClip.id, slotIndex, ranges)}
+                onSetFocus={(ranges) => updateFocus(selectedClip.id, ranges)}
+                issues={validation.filter((issue) => issue.clipId === selectedClip.id)}
+              />
+            ) : (
+              <div className="flex flex-1 items-center justify-center text-[11px] text-slate-500">
+                还没有片段：点击「＋ 新建片段」开始
+              </div>
+            )}
+          </div>
+
+          <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-800 bg-slate-900/50 px-3 py-1.5 text-[10.5px] text-slate-500">
+            <span>
+              循环 <b className="text-slate-200">{tick && tick.playing ? tick.bar : '-'}</b> /{' '}
+              {tick && tick.playing ? tick.totalBars : totalCycles}
+            </span>
+            <span>指令 {tick?.firedCues ?? 0} 条</span>
+            <span className={cx((tick?.lateCues ?? 0) > 0 && 'text-amber-400')}>迟到 {tick?.lateCues ?? 0}</span>
+            <span>游戏发声 {tick?.gamePlaying ? '是' : '否'}</span>
+            <span>时钟 {bridge.guest?.clockSource ?? '—'}</span>
+            <span className="ml-auto">空格：播放/停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</span>
+            {store.lastLabel && <span className="text-slate-600">最近操作：{store.lastLabel}</span>}
+          </footer>
+        </section>
+
+        <SidePanel tab={tab} onTab={setTab}>
+          {tab === 'inspect' && (
+            <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <Panel title="问题" bodyClassName="overflow-auto">
+                <IssueList issues={validation} project={project} />
+              </Panel>
+              <Panel title="转场检查" bodyClassName="overflow-auto p-2 text-[10.5px] text-slate-400">
+                {arrangeExecution.transitions.filter((t) => t.kind !== 'same').length === 0 ? (
+                  <div className="px-1 py-1 text-emerald-400/80">相邻循环之间没有需要换装的转场</div>
+                ) : (
+                  arrangeExecution.transitions
+                    .filter((t) => t.kind !== 'same')
+                    .map((t, index) => (
+                      <div key={index} className="flex items-center justify-between border-b border-slate-800/60 px-1 py-1 last:border-0">
+                        <span>
+                          第 {t.cycleIndex + 1} 轮 · 槽位 {t.slotIndex + 1} · {t.kind}
+                        </span>
+                        <Badge tone={t.ok ? 'cyan' : 'rose'}>{t.ok ? '可执行' : '阻塞'}</Badge>
+                      </div>
+                    ))
+                )}
+                <div className="mt-2 px-1 text-[10px] text-slate-600">
+                  录制上限按兼容默认值 {capabilities.recordMaxSec ?? '未知'}s 检查；真机能力仍需按版本测量。
+                </div>
+              </Panel>
+            </div>
+          )}
+          {tab === 'settings' && (
+            <Settings options={options} onOptions={onOptions} guest={bridge.guest} onProbe={() => bridge.send({ type: 'probe' })} />
+          )}
+          {tab === 'log' && <LogPanel logs={bridge.logs} />}
+          {tab === 'probe' && <ProbePanel report={bridge.probe} onRefresh={() => bridge.send({ type: 'probe' })} />}
+        </SidePanel>
+      </div>
+    </div>
+  );
+}

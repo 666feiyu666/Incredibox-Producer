@@ -21,7 +21,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { compileProject, computeStageStateAtBar, emptyProject } from '../packages/shared/src/index.ts';
+import {
+  compileComposition,
+  compileProject,
+  computeStageStateAtBar,
+  emptyClip,
+  emptyComposition,
+  emptyProject,
+} from '../packages/shared/src/index.ts';
 import { findChrome } from '../packages/bridge/src/sim-launcher.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -166,6 +173,41 @@ function playbackProject() {
   // 跨小节换装（bar 6 起换 icon 16）
   events.push({ bar: 6, beat: 1, slotIndex: 3, action: 'EQUIP', iconId: 16 });
   return projectFromEvents(events, 8);
+}
+
+/**
+ * v2 片段作品：A → B → A2（每张 repeat=1）。
+ * B 含「第 3 槽位前 2 秒静音 + 第 1 槽位尾部静音 + 4–5s 突出」，用来验证边界复位与突出掩码。
+ */
+function compositionV2() {
+  const project = emptyComposition({
+    title: 'e2e v2',
+    versionId: 'SIM_Test',
+    timing: { referenceDurationSec: 4, source: 'measured', confirmed: true },
+  });
+  const a = emptyClip('A', 'e2e-a');
+  a.slots[0].iconId = 0;
+  a.slots[1].iconId = 2;
+
+  const b = emptyClip('B', 'e2e-b');
+  b.slots[0].iconId = 0;
+  b.slots[1].iconId = 2;
+  b.slots[2].iconId = 10;
+  b.slots[2].muteRanges = [{ start: 0, end: 500 }];
+  b.slots[0].muteRanges = [{ start: 750, end: 1000 }];
+  b.focusRanges = [{ start: 500, end: 625, slotIndex: 2 }];
+
+  const a2 = emptyClip('A2', 'e2e-a2');
+  a2.slots[0].iconId = 0;
+  a2.slots[1].iconId = 2;
+
+  return { ...project, clips: [a, b, a2] };
+}
+
+/** 只保留一张卡片：录制验收用（1 轮 × 4s） */
+function compositionV2Single() {
+  const project = compositionV2();
+  return { ...project, clips: [project.clips[0]] };
 }
 
 function mixProject() {
@@ -414,8 +456,99 @@ async function main() {
     check('Host 收到自动出带完成事件', Boolean(mixMessage));
     console.log(`  \x1b[90m自动出带全程耗时 ${((Date.now() - mixStartedAt) / 1000).toFixed(1)}s\x1b[0m`);
 
-    // --------------------------------------------------- 6. 热注入 / 恢复
-    section('6. 热注入与页面刷新恢复');
+    // ------------------------------------------------ 6. 片段编排（v2）
+    section('6. 片段编排（v2）：整曲演奏 / 循环试听 / 整曲录制');
+    const v2 = compositionV2();
+    const v2Plan = compileComposition(v2);
+    // 第 1 轮 u=0 的换装走「舞台预热」，不会作为 cue 下发
+    const expectedV2Cues = v2Plan.instructions.filter(
+      (instruction) => !(instruction.kind === 'equip' && instruction.cycleIndex === 0 && instruction.unit === 0),
+    ).length;
+
+    host.events.length = 0;
+    host.send({ type: 'composition:play', runId: 'run-arrange', composition: v2, mode: 'arrange' });
+    const v2Finished = await waitFor(async () => {
+      const tick = [...host.events].reverse().find((m) => m.type === 'tick');
+      if (!tick || tick.state.playing) return null;
+      return host.events.some((m) => m.type === 'tick' && m.state.playing && m.state.cursor) ? tick : null;
+    }, { timeout: 70000, interval: 200, label: 'v2 整曲播放结束' });
+    check('v2 整曲播放自然结束并回到 idle', v2Finished.state.mode === 'idle');
+
+    const v2Cues = host.events.filter((m) => m.type === 'cue').map((m) => m.cue);
+    const fmtCue = (c) => `${c.bar}:${c.beat.toFixed(2)}:${c.action}${c.slotIndex}`;
+    const has = (bar, beat, action, slotIndex) =>
+      v2Cues.some((c) => c.bar === bar && Math.abs(c.beat - beat) < 1e-6 && c.action === action && c.slotIndex === slotIndex);
+
+    check('Guest 回报 v2 播放前的问题清单', host.events.some((m) => m.type === 'issues'));
+    check('B 的第 3 槽位在循环边界换装（提前 1 拍派发）', has(2, 1, 'EQUIP', 2));
+    check('B 起点静音第 3 槽位', has(2, 1, 'MUTE', 2));
+    check('突出开始：其余角色被静音（4–5s）', has(2, 5, 'MUTE', 0) && has(2, 5, 'MUTE', 1));
+    check('突出开始：目标角色解除自身静音', has(2, 5, 'UNMUTE', 2));
+    check(
+      '突出结束：按公式恢复而不是全部解除静音',
+      has(2, 6, 'UNMUTE', 0) &&
+        has(2, 6, 'UNMUTE', 1) &&
+        !v2Cues.some((c) => c.bar === 2 && c.beat >= 6 && c.action === 'UNMUTE' && c.slotIndex === 2),
+    );
+    check('B 的尾部静音（6–8s）落在循环内', has(2, 7, 'MUTE', 0));
+    check(
+      'u=1000 不生成「下一轮之前解除静音」的独立 UNMUTE 事件',
+      !v2Cues.some((c) => c.bar === 2 && c.beat >= 8 && c.action === 'UNMUTE'),
+    );
+    check('再播 A 时显式解除 B 尾部留下的静音', has(3, 1, 'UNMUTE', 0));
+    check('再播 A 前，在 B 尾部提前排队清空第 3 槽位（清空是队列机制）', has(2, 8, 'CLEAR', 2));
+    check(
+      `v2 指令一条不多一条不少（计划 ${expectedV2Cues} / 实际 ${v2Cues.length}）`,
+      v2Cues.length === expectedV2Cues,
+      v2Cues.map(fmtCue).join(' | '),
+    );
+
+    const v2Final = await simDetail();
+    check(
+      '演奏结束时舞台回到 A 的配置（第 3 槽位已清空）',
+      v2Final.slots[0].iconId === 0 && v2Final.slots[1].iconId === 2 && v2Final.slots[2].iconId === null,
+      JSON.stringify(v2Final.slots.slice(0, 3).map((s) => s.iconId)),
+    );
+
+    // ---- 循环试听：忽略 repeat，无限重复一个循环内容 ----
+    host.events.length = 0;
+    host.send({ type: 'composition:play', runId: 'run-loop', composition: v2, mode: 'loop', startClipId: 'e2e-b' });
+    const loopCursor = await waitFor(async () => {
+      const cursor = [...host.events].reverse().find((m) => m.type === 'tick' && m.state.playing && m.state.cursor)
+        ?.state.cursor;
+      return cursor && cursor.clipId === 'e2e-b' ? cursor : null;
+    }, { timeout: 20000, label: '循环试听启动' });
+    check('循环试听的播放头报告片段与重复次数', loopCursor.repeatCount === 1 && loopCursor.totalCycles === 1);
+    // 等到真的进入 playing（准备阶段结束）再多跑两轮以上：4s 循环 × 2 + 余量
+    await sleep(9500);
+    const loopCues = host.events.filter((m) => m.type === 'cue').map((m) => m.cue);
+    const perCycle = loopCues.filter((c) => c.action === 'UNMUTE' && c.slotIndex === 2).length;
+    check(`循环试听每轮重新派发边界指令（${perCycle} 次 ≥ 2）`, perCycle >= 2);
+    host.send({ type: 'composition:stop' });
+    const stopped = await waitFor(async () => {
+      const tick = [...host.events].reverse().find((m) => m.type === 'tick');
+      return tick && !tick.state.playing ? tick.state : null;
+    }, { timeout: 6000, label: '循环试听停止' });
+    check('停止后回到 idle，播放头不再上报', stopped.mode === 'idle' && !stopped.cursor);
+
+    // ---- 整曲录制：同一份快照与计划 ----
+    host.events.length = 0;
+    host.send({ type: 'composition:play', runId: 'run-record', composition: compositionV2Single(), mode: 'record' });
+    const v2RecOn = await waitFor(async () => {
+      const detail = await simDetail();
+      return detail.record ? detail : null;
+    }, { timeout: 20000, label: 'v2 REC 开始' });
+    check('v2 录制在循环起点被按下', v2RecOn.record === true);
+    const v2RecDone = await waitFor(async () => {
+      const detail = await simDetail();
+      return !detail.record && detail.lastMix ? detail : null;
+    }, { timeout: 30000, label: 'v2 录制停止' });
+    near('v2 录制时长 ≈ 1 轮 × 4s', v2RecDone.lastMix.duration, 4, 1.2);
+    const v2MixMessage = host.events.find((m) => m.type === 'mix' && m.phase === 'done');
+    check('Host 收到「录制已停止，请在游戏中保存」', Boolean(v2MixMessage));
+
+    // --------------------------------------------------- 7. 热注入 / 恢复
+    section('7. 热注入与页面刷新恢复');
     const beforeReload = (await health()).guest;
     await evalPage('location.reload()');
     const afterReload = await waitFor(async () => {

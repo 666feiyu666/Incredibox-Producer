@@ -11,6 +11,7 @@ import {
   type PlaybackState,
   type RuntimeOptions,
 } from '@ic/shared';
+import type { CycleComposition, ValidationIssue } from '@ic/shared';
 
 export interface HubState {
   cdpConnected: boolean;
@@ -29,9 +30,19 @@ export class Hub {
   private state: HubState = { cdpConnected: false, guest: null, lastTick: null };
   private options: RuntimeOptions = { ...DEFAULT_RUNTIME_OPTIONS };
   private project: CompositionProject | null = null;
+  private composition: CycleComposition | null = null;
 
   get projectRef(): CompositionProject | null {
     return this.project;
+  }
+
+  /** 最近一次收到的 v2 作品草稿（可恢复草稿，但重连后不自动恢复未确认的演奏/录制） */
+  get compositionRef(): CycleComposition | null {
+    return this.composition;
+  }
+
+  setComposition(composition: CycleComposition): void {
+    this.composition = composition;
   }
 
   get runtimeOptions(): RuntimeOptions {
@@ -139,6 +150,14 @@ export class Hub {
         break;
       case 'probe':
         this.broadcast({ type: 'probe', report: msg.report });
+        break;
+      case 'issues':
+        this.broadcast({ type: 'issues', scope: msg.scope, ...(msg.runId ? { runId: msg.runId } : {}), issues: msg.issues });
+        this.log(
+          msg.issues.some((i: ValidationIssue) => i.severity === 'error') ? 'error' : 'warn',
+          'guest',
+          `片段演奏问题 ${msg.issues.length} 条：${msg.issues[0]?.message ?? ''}`,
+        );
         break;
       case 'log':
         this.log(msg.level, 'guest', msg.message);

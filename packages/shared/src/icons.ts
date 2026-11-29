@@ -56,6 +56,24 @@ export function iconMeta(id: number | null | undefined): IconMeta | null {
   return ICON_INDEX.get(id) ?? null;
 }
 
+/** 分组显示名（Beats / Effects / Melodies / Voices） */
+export function iconGroupLabel(group: IconGroup): string {
+  return ICON_GROUPS.find((g) => g.id === group)?.label ?? group;
+}
+
+/**
+ * 可追溯的音色标识（design.md §3）：`Melodies #10`。
+ *
+ * 各版本的真实音色名尚未逐一核实，所以 v2 编辑器不再把通用的 Bass / Bell 之类的名字
+ * 当成「某个版本里的真实声音名称」；需要版本说明时由界面另外展示 `versionId`。
+ * 旧的 `iconName()` 只保留给 v1 网格诊断视图。
+ */
+export function iconDisplayLabel(iconId: number | null | undefined): string {
+  const meta = iconMeta(iconId);
+  if (!meta) return iconId === null || iconId === undefined ? '空' : `#${iconId}`;
+  return `${iconGroupLabel(meta.group)} #${meta.id}`;
+}
+
 export function iconName(id: number | null | undefined): string {
   const meta = iconMeta(id);
   return meta ? meta.name : id === null || id === undefined ? '空' : `#${id}`;

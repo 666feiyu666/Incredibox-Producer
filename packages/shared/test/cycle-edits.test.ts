@@ -1,0 +1,259 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_CLIP_REPEAT,
+  addClip,
+  addFocusRange,
+  addMuteRange,
+  duplicateClip,
+  emptyClip,
+  emptyComposition,
+  expandClipRepeats,
+  moveClipById,
+  muteWholeCycle,
+  parseComposition,
+  removeClip,
+  serializeComposition,
+  setClipRepeat,
+  setFocusRanges,
+  setSlotIcon,
+  setSlotMuteRanges,
+  totalCycleCount,
+  type CycleClip,
+  type CycleComposition,
+} from '../src/index.ts';
+
+function clipWith(
+  icons: Array<[number, number]>,
+  options: { mutes?: Record<number, { start: number; end: number }[]>; repeat?: number; id?: string; name?: string } = {},
+): CycleClip {
+  const clip = emptyClip(options.name ?? '片段', options.id ?? 'clip-a');
+  clip.repeat = options.repeat ?? 1;
+  for (const [slotIndex, iconId] of icons) {
+    clip.slots.find((s) => s.slotIndex === slotIndex)!.iconId = iconId;
+  }
+  for (const [slotIndex, ranges] of Object.entries(options.mutes ?? {})) {
+    clip.slots.find((s) => s.slotIndex === Number(slotIndex))!.muteRanges = ranges;
+  }
+  return clip;
+}
+
+function composition(clips: CycleClip[]): CycleComposition {
+  return emptyComposition({
+    title: '编辑测试',
+    versionId: 'SIM_Test',
+    timing: { referenceDurationSec: 8, source: 'manual', confirmed: true },
+    clips,
+  });
+}
+
+describe('片段新建 / 复制 / 排序 / 删除', () => {
+  it('新建空片段：七个空槽位、无区间、repeat=1', () => {
+    const { composition: next, clipId } = addClip(composition([]), 'Intro');
+    expect(next.clips).toHaveLength(1);
+    const clip = next.clips[0]!;
+    expect(clip.id).toBe(clipId);
+    expect(clip.repeat).toBe(1);
+    expect(clip.slots).toHaveLength(7);
+    expect(clip.slots.every((s) => s.iconId === null && s.muteRanges.length === 0)).toBe(true);
+  });
+
+  it('复制是深拷贝：修改 B 不影响 A', () => {
+    const a = clipWith([[0, 0]], { mutes: { 0: [{ start: 0, end: 250 }] }, id: 'a', name: 'A' });
+    const source = composition([a]);
+    const duplicated = duplicateClip(source, 'a')!;
+    expect(duplicated.clipId).not.toBe('');
+    const b = duplicated.composition.clips[1]!;
+    expect(b.id).not.toBe('a');
+
+    const edited = setSlotMuteRanges(duplicated.composition, b.id, 0, [{ start: 500, end: 750 }]);
+    const editedIcon = setSlotIcon(edited.composition, b.id, 0, 3);
+    expect(editedIcon.accepted).toBe(true);
+
+    const back = editedIcon.composition;
+    expect(serializeComposition(composition([back.clips[0]!]))).toBe(serializeComposition(composition([a])));
+    expect(back.clips[1]!.slots[0]!.muteRanges).toEqual([{ start: 500, end: 750 }]);
+    expect(back.clips[1]!.slots[0]!.iconId).toBe(3);
+  });
+
+  it('排序只改顺序，片段内容与总时长不变', () => {
+    const project = composition([
+      clipWith([[0, 0]], { id: 'a', name: 'A' }),
+      clipWith([[1, 2]], { id: 'b', name: 'B' }),
+      clipWith([[2, 10]], { id: 'c', name: 'C' }),
+    ]);
+    const moved = moveClipById(project, 'c', 0);
+    expect(moved.clips.map((c) => c.id)).toEqual(['c', 'a', 'b']);
+    expect(moved.clips[1]!.slots[0]!.iconId).toBe(0);
+    expect(totalCycleCount(moved)).toBe(totalCycleCount(project));
+  });
+
+  it('删除最后一张卡片后作品为空但可以保存', () => {
+    const project = composition([clipWith([[0, 0]], { id: 'a' })]);
+    const empty = removeClip(project, 'a');
+    expect(empty.clips).toHaveLength(0);
+    expect(() => serializeComposition(empty)).not.toThrow();
+    expect(totalCycleCount(empty)).toBe(0);
+  });
+});
+
+describe('重复次数与展开', () => {
+  it('repeat 限定 1–64', () => {
+    const project = composition([clipWith([[0, 0]], { id: 'a' })]);
+    expect(setClipRepeat(project, 'a', 0).accepted).toBe(false);
+    expect(setClipRepeat(project, 'a', MAX_CLIP_REPEAT + 1).accepted).toBe(false);
+    const ok = setClipRepeat(project, 'a', 4);
+    expect(ok.accepted).toBe(true);
+    expect(ok.composition.clips[0]!.repeat).toBe(4);
+  });
+
+  it('总轮数超过 1024 时拒绝并说明限制', () => {
+    const clips = [
+      clipWith([[0, 0]], { repeat: 1, id: 'c0', name: 'c0' }),
+      ...Array.from({ length: 16 }, (_, i) => clipWith([[0, 0]], { repeat: 61, id: `d${i}`, name: `d${i}` })),
+    ];
+    const project = composition(clips);
+    expect(totalCycleCount(project)).toBe(977);
+    const result = setClipRepeat(project, 'c0', 64);
+    expect(result.accepted).toBe(false);
+    expect(result.issues[0]!.code).toBe('cycles-overflow');
+  });
+
+  it('展开重复：内容相同、ID 各异、repeat 均为 1', () => {
+    const project = composition([clipWith([[0, 0]], { mutes: { 0: [{ start: 500, end: 750 }] }, repeat: 4, id: 'a' })]);
+    const expanded = expandClipRepeats(project, 'a')!;
+    expect(expanded.composition.clips).toHaveLength(4);
+    expect(new Set(expanded.composition.clips.map((c) => c.id)).size).toBe(4);
+    expect(expanded.composition.clips.every((c) => c.repeat === 1)).toBe(true);
+    expect(expanded.composition.clips[2]!.slots[0]!.muteRanges).toEqual([{ start: 500, end: 750 }]);
+  });
+});
+
+describe('槽位与区间编辑', () => {
+  it('清空音色会同时清理该槽位静音区间和指向它的突出区间（一次事务）', () => {
+    const project = composition([
+      clipWith([[0, 0], [2, 10]], { mutes: { 0: [{ start: 0, end: 500 }] } }),
+    ]);
+    const withFocus = setFocusRanges(project, 'clip-a', [{ start: 100, end: 200, slotIndex: 0 }]);
+    expect(withFocus.accepted).toBe(true);
+    const cleared = setSlotIcon(withFocus.composition, 'clip-a', 0, null);
+    expect(cleared.accepted).toBe(true);
+    const slot = cleared.composition.clips[0]!.slots[0]!;
+    expect(slot.iconId).toBeNull();
+    expect(slot.muteRanges).toEqual([]);
+    expect(cleared.composition.clips[0]!.focusRanges).toEqual([]);
+  });
+
+  it('替换为另一个音色时保留时间修饰', () => {
+    const project = composition([clipWith([[0, 0]], { mutes: { 0: [{ start: 0, end: 250 }] } })]);
+    const replaced = setSlotIcon(project, 'clip-a', 0, 7);
+    expect(replaced.accepted).toBe(true);
+    expect(replaced.composition.clips[0]!.slots[0]).toMatchObject({
+      iconId: 7,
+      muteRanges: [{ start: 0, end: 250 }],
+    });
+  });
+
+  it('同一片段内不能把同一音色配到两个槽位', () => {
+    const project = composition([clipWith([[0, 5]])]);
+    const result = setSlotIcon(project, 'clip-a', 1, 5);
+    expect(result.accepted).toBe(false);
+    expect(result.issues[0]!.code).toBe('icon-duplicate');
+  });
+
+  it('空槽位不能加静音区间', () => {
+    const project = composition([emptyClip('空', 'clip-a')]);
+    const result = addMuteRange(project, 'clip-a', 1, { start: 0, end: 100 });
+    expect(result.accepted).toBe(false);
+    expect(result.issues[0]!.code).toBe('mute-on-empty');
+  });
+
+  it('一次写入整个区间集合会合并重叠/相邻区间', () => {
+    const project = composition([clipWith([[0, 0]])]);
+    const result = setSlotMuteRanges(project, 'clip-a', 0, [
+      { start: 0, end: 250 },
+      { start: 250, end: 500 },
+      { start: 700, end: 800 },
+    ]);
+    expect(result.composition.clips[0]!.slots[0]!.muteRanges).toEqual([
+      { start: 0, end: 500 },
+      { start: 700, end: 800 },
+    ]);
+  });
+
+  it('越界区间被拒绝，不静默 clamp', () => {
+    const project = composition([clipWith([[0, 0]])]);
+    const result = setSlotMuteRanges(project, 'clip-a', 0, [{ start: 900, end: 1200 }]);
+    expect(result.accepted).toBe(false);
+    expect(result.issues[0]!.code).toBe('range-bounds');
+  });
+
+  it('整轮静音写 [0,1000)', () => {
+    const project = composition([clipWith([[0, 0]])]);
+    const result = muteWholeCycle(project, 'clip-a', 0);
+    expect(result.composition.clips[0]!.slots[0]!.muteRanges).toEqual([{ start: 0, end: 1000 }]);
+  });
+
+  it('突出不同目标重叠会被拒绝并指出冲突位置', () => {
+    const project = composition([clipWith([[0, 0], [1, 2]])]);
+    const first = addFocusRange(project, 'clip-a', { start: 0, end: 300 }, 0);
+    expect(first.accepted).toBe(true);
+    const conflict = addFocusRange(first.composition, 'clip-a', { start: 200, end: 400 }, 1);
+    expect(conflict.accepted).toBe(false);
+    expect(conflict.issues[0]).toMatchObject({ code: 'focus-overlap', at: 200 });
+  });
+
+  it('同目标相邻突出区间自动合并', () => {
+    const project = composition([clipWith([[0, 0]])]);
+    const first = addFocusRange(project, 'clip-a', { start: 0, end: 200 }, 0);
+    const second = addFocusRange(first.composition, 'clip-a', { start: 200, end: 400 }, 0);
+    expect(second.accepted).toBe(true);
+    expect(second.composition.clips[0]!.focusRanges).toEqual([{ start: 0, end: 400, slotIndex: 0 }]);
+  });
+});
+
+describe('v2 序列化往返（严格解析）', () => {
+  it('导出再导入，顺序 / 状态 / 效果 / 重复次数 / 总时长一致', () => {
+    const project = composition([
+      clipWith([[0, 0], [1, 2]], { mutes: { 0: [{ start: 500, end: 750 }] }, repeat: 2, id: 'a', name: 'A' }),
+      clipWith([[2, 10]], { id: 'b', name: 'B' }),
+    ]);
+    const withFocus = setFocusRanges(project, 'b', [{ start: 100, end: 200, slotIndex: 2 }]).composition;
+    const json = serializeComposition(withFocus);
+    const parsed = parseComposition(JSON.parse(json));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(serializeComposition(parsed.project)).toBe(json);
+    expect(totalCycleCount(parsed.project)).toBe(3);
+    expect(parsed.project.clips[1]!.focusRanges).toEqual([{ start: 100, end: 200, slotIndex: 2 }]);
+  });
+
+  it('更高 schemaVersion 被拒绝，不退回空作品', () => {
+    const result = parseComposition({ schemaVersion: 3, title: 'x', versionId: 'V5_Brazil', timing: {}, clips: [] });
+    expect(result).toMatchObject({ ok: false, kind: 'future-version' });
+  });
+
+  it('旧格式被识别为需要迁移，而不是静默修复', () => {
+    const result = parseComposition({ title: 'old', versionId: 'V5_Brazil', bpm: 60, beatsPerBar: 8, totalBars: 2, events: [] });
+    expect(result).toMatchObject({ ok: false, kind: 'legacy' });
+  });
+
+  it('非法区间不会被 clamp 成合法值', () => {
+    const clip = clipWith([[0, 0]]);
+    const project = composition([clip]);
+    const json = JSON.parse(serializeComposition(project)) as {
+      clips: Array<{ slots: Array<{ muteRanges: Array<{ start: number; end: number }> }> }>;
+    };
+    json.clips[0]!.slots[0]!.muteRanges = [{ start: 900, end: 1200 }];
+    const result = parseComposition(json);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.kind).toBe('invalid');
+    expect(result.issues.some((i) => i.code === 'range-bounds')).toBe(true);
+  });
+
+  it('损坏的 JSON 不破坏当前草稿（解析只返回失败原因）', () => {
+    expect(parseComposition('not json').ok).toBe(false);
+    expect(parseComposition(null).ok).toBe(false);
+    expect(parseComposition({ schemaVersion: 2 }).ok).toBe(false);
+  });
+});

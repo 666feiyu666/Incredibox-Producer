@@ -9,6 +9,7 @@ import {
   type RuntimeOptions,
 } from '@ic/shared';
 import { createAdapter, type Adapter } from './adapter/index.ts';
+import { CompositionRunner } from './composition-runner.ts';
 import { Link } from './link.ts';
 import { Mixer } from './mixer.ts';
 import { Transport, type TransportCallbacks } from './transport.ts';
@@ -28,6 +29,7 @@ export interface AgentConfig {
 export class Agent {
   adapter: Adapter;
   transport: Transport;
+  composition: CompositionRunner;
   private mixer: Mixer;
   private link: Link;
   private options: RuntimeOptions;
@@ -53,6 +55,7 @@ export class Agent {
     this.adapter.setInputSink((ops) => this.send({ type: 'input:exec', ops }));
     this.transport = new Transport(this.adapter, () => this.options, this.buildCallbacks());
     this.mixer = this.buildMixer();
+    this.composition = this.buildCompositionRunner();
 
     this.send({ type: 'hello', info: this.getInfo() });
     this.log('info', `Agent 已注入（adapter=${this.adapter.kind}, bundle=${this.bundleHash}）`);
@@ -85,6 +88,7 @@ export class Agent {
       onState: (state) => this.send({ type: 'tick', state }),
       onFinish: (reason) => {
         this.mixer.onFinish(reason);
+        this.composition.onTransportFinish(reason);
         this.send({ type: 'tick', state: this.transport.getState() });
       },
       log: (level, message) => this.log(level, message),
@@ -99,6 +103,18 @@ export class Agent {
         this.send({ type: 'mix', phase, ...(message ? { message } : {}) }),
       log: (level, message) => this.log(level, message),
       getOptions: () => this.options,
+    });
+  }
+
+  private buildCompositionRunner(): CompositionRunner {
+    return new CompositionRunner({
+      adapter: this.adapter,
+      transport: this.transport,
+      mixer: this.mixer,
+      getOptions: () => this.options,
+      log: (level, message) => this.log(level, message),
+      emitIssues: (runId, issues) =>
+        this.send({ type: 'issues', scope: 'composition', runId, issues }),
     });
   }
 
@@ -210,6 +226,19 @@ export class Agent {
       case 'mix:abort':
         this.mixer.abort();
         break;
+      case 'composition:play':
+        if (cmd.options) this.applyOptions(cmd.options);
+        this.composition.start({
+          runId: cmd.runId,
+          composition: cmd.composition,
+          mode: cmd.mode,
+          ...(cmd.startClipId === undefined ? {} : { startClipId: cmd.startClipId }),
+        });
+        break;
+      case 'composition:stop':
+        this.composition.stop();
+        this.send({ type: 'tick', state: this.transport.getState() });
+        break;
       case 'probe':
         this.probe();
         break;
@@ -286,6 +315,7 @@ export class Agent {
     this.adapter.setLogSink((level, message) => this.log(level, message));
     this.transport = new Transport(this.adapter, () => this.options, this.buildCallbacks());
     this.mixer = this.buildMixer();
+    this.composition = this.buildCompositionRunner();
     if (wasPlaying && this.project) this.transport.start(this.project, bar, 'play');
     this.send({ type: 'hello', info: this.getInfo() });
   }

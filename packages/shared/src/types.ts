@@ -163,6 +163,20 @@ export const DEFAULT_RUNTIME_OPTIONS: RuntimeOptions = {
   autoBonus: true,
 };
 
+/** 播放头（v2 片段演奏用）：区分正在播放的片段与正在编辑的片段 */
+export interface PlaybackCursor {
+  /** 本次运行的标识；停止或新运行后旧回包会被丢弃 */
+  runId?: string;
+  clipId: string | null;
+  clipName?: string;
+  /** 本卡片内第几次重复，0 起（界面显示从 1 起） */
+  repeatIndex: number;
+  repeatCount: number;
+  /** 全曲第几轮，0 起 */
+  cycleIndex: number;
+  totalCycles: number;
+}
+
 /** 播放状态快照（Guest → Bridge → Host，约 10Hz） */
 export interface PlaybackState {
   /** 'idle' | 'arming'（等待循环边界对齐） | 'playing' | 'recording' | 'mix' */
@@ -182,6 +196,10 @@ export interface PlaybackState {
   gamePlaying: boolean;
   clockSource: ClockSource;
   adapterKind: AdapterKind;
+  /** v2 片段演奏的播放头；旧乐谱播放时不存在 */
+  cursor?: PlaybackCursor;
+  /** 本次运行的类型（v2 播放路径用） */
+  compositionMode?: 'once' | 'loop' | 'arrange' | 'record';
 }
 
 export interface FiredCue {

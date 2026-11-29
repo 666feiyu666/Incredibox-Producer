@@ -10,6 +10,7 @@ import {
   type PlaybackState,
   type ProbeReport,
   type RuntimeOptions,
+  type ValidationIssue,
   type VersionSwitchState,
 } from '@ic/shared';
 
@@ -26,6 +27,8 @@ export interface BridgeState {
   serverVersion: string | null;
   /** 切版本流程状态 */
   version: VersionSwitchState | null;
+  /** v2 播放前/播放中的可定位问题（来自 Guest 或本地拒绝原因） */
+  issues: ValidationIssue[];
 }
 
 const EMPTY: BridgeState = {
@@ -40,6 +43,7 @@ const EMPTY: BridgeState = {
   lastCue: null,
   serverVersion: null,
   version: null,
+  issues: [],
 };
 
 function bridgeUrl(): string {
@@ -83,6 +87,8 @@ export function useBridge() {
           return { ...prev, probe: event.report };
         case 'version':
           return { ...prev, version: event.state };
+        case 'issues':
+          return { ...prev, issues: event.issues };
         case 'error':
           return {
             ...prev,

@@ -6,6 +6,7 @@ import {
   type CompiledCue,
   type CompiledProject,
   type CompositionProject,
+  type PlaybackCursor,
   type PlaybackState,
   type RuntimeOptions,
   type StageSnapshot,
@@ -14,6 +15,11 @@ import type { Adapter } from './adapter/index.ts';
 
 export type TransportTarget = 'play' | 'record' | 'sync';
 export type TransportMode = 'idle' | 'arming' | 'playing' | 'recording';
+
+export interface TransportStartOptions {
+  /** 循环试听：到末轮边界后回到第 1 轮，重新派发同一轮的边界指令 */
+  loop?: boolean;
+}
 
 export interface TransportCallbacks {
   onCue(cue: CompiledCue, firedAt: number, lateMs: number): void;
@@ -73,6 +79,10 @@ export class Transport {
   private knownAnchor = 0;
   private hasKnownPhase = false;
 
+  private loop = false;
+  private cursorProvider: ((bar: number) => PlaybackCursor | null) | null = null;
+  private compositionMode: PlaybackState['compositionMode'] | undefined;
+
   private fireCount = 0;
   private lateCount = 0;
   /** setTimeout 相对 AudioContext 时钟的系统性迟到补偿（秒，指数滑动平均） */
@@ -103,15 +113,32 @@ export class Transport {
   }
 
   /** 从 startBar 开始播放 / 录制 */
-  start(project: CompositionProject, startBar: number, target: TransportTarget = 'play'): void {
-    this.prepare(project, startBar, target);
-    this.cb.log('info', `准备从第 ${this.bar} 小节开始（目标模式：${target}），等待循环边界对齐…`);
+  start(
+    project: CompositionProject,
+    startBar: number,
+    target: TransportTarget = 'play',
+    options: TransportStartOptions = {},
+  ): void {
+    this.prepare(project, startBar, target, options);
+    this.cb.log(
+      'info',
+      `准备从第 ${this.bar} 小节开始（目标模式：${target}${this.loop ? ' · 循环' : ''}），等待循环边界对齐…`,
+    );
     this.publish(true);
+  }
+
+  /** 由 v2 片段演奏注入播放头（片段 / 第几次重复 / 全曲第几轮） */
+  setCursorProvider(provider: ((bar: number) => PlaybackCursor | null) | null): void {
+    this.cursorProvider = provider;
+  }
+
+  setCompositionMode(mode: PlaybackState['compositionMode']): void {
+    this.compositionMode = mode;
   }
 
   /** 只同步舞台状态，不放音 */
   syncStage(project: CompositionProject, bar: number): void {
-    this.prepare(project, bar, 'sync');
+    this.prepare(project, bar, 'sync', {});
     this.cb.log('info', `强制同步舞台到第 ${this.bar} 小节的状态`);
     this.publish(true);
   }
@@ -132,8 +159,14 @@ export class Transport {
   // 内部实现
   // -------------------------------------------------------------------------
 
-  private prepare(project: CompositionProject, startBar: number, target: TransportTarget): void {
+  private prepare(
+    project: CompositionProject,
+    startBar: number,
+    target: TransportTarget,
+    options: TransportStartOptions,
+  ): void {
     this.stopTimers();
+    this.loop = options.loop ?? false;
     this.project = project;
     this.totalBars = Math.max(1, project.totalBars);
     this.compiled = compileProject(project, { equipLeadBeats: this.getOptions().equipLeadBeats });
@@ -357,8 +390,19 @@ export class Transport {
     }
     const next = this.bar + crossed;
     if (next > this.totalBars) {
-      this.finish('end');
-      return false;
+      if (!this.loop || this.totalBars <= 0) {
+        this.finish('end');
+        return false;
+      }
+      // 循环试听：回到第 1 轮，重新派发同一轮内容（指令 ID 每轮复用，因此要清掉已触发记录）
+      const wrapped = ((next - 1) % this.totalBars) + 1;
+      this.fired.clear();
+      this.bar = wrapped;
+      this.advancedBoundary = boundary;
+      this.enterBar(wrapped, boundary);
+      this.cb.onBarStart(wrapped, this.mode);
+      this.publish(true);
+      return true;
     }
     this.bar = next;
     this.advancedBoundary = boundary;
@@ -462,6 +506,7 @@ export class Transport {
     const t = this.adapter.getAudioTime();
     const progress = this.mode === 'idle' ? 0 : this.progressAt(t, duration);
     const beatsPerBar = this.compiled?.beatsPerBar ?? this.project?.beatsPerBar ?? 8;
+    const cursor = this.mode === 'idle' ? null : (this.cursorProvider?.(this.bar) ?? null);
     return {
       mode: this.mode,
       playing: this.mode === 'playing' || this.mode === 'recording',
@@ -476,6 +521,8 @@ export class Transport {
       gamePlaying: this.adapter.playing,
       clockSource: this.adapter.clockSource,
       adapterKind: this.adapter.kind,
+      ...(cursor ? { cursor } : {}),
+      ...(this.compositionMode ? { compositionMode: this.compositionMode } : {}),
     };
   }
 
