@@ -228,7 +228,8 @@ export function CycleEditor({
     const el = event.currentTarget;
     el.setPointerCapture(event.pointerId);
     const unit = unitFromPointer(event, el);
-    if (target === 'mute' && tool === 'select') {
+    // 普通单击 / 工具不匹配只选择，绝不顺带创建区间（§5.1）
+    if (tool !== target) {
       setSelectedSlot(slotIndex);
       return;
     }

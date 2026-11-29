@@ -49,7 +49,7 @@ code{background:#1e293b;padding:2px 6px;border-radius:4px}a{color:#22d3ee}</styl
 export function createStaticHandler(opts: { simDir: string; hostDist: string }) {
   const simDir = resolve(opts.simDir);
   const hostDist = resolve(opts.hostDist);
-  return (req: IncomingMessage, res: ServerResponse, url: URL): boolean => {
+  return (_req: IncomingMessage, res: ServerResponse, url: URL): boolean => {
     const pathname = decodeURIComponent(url.pathname);
     if (pathname === '/sim') {
       // 必须带斜杠，否则页面里的 ./sim.js 会被解析到 /sim.js

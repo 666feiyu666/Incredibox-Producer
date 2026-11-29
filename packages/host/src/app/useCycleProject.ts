@@ -231,6 +231,8 @@ export function useCycleProject(): CycleProjectStore {
 
   const dismissMigration = useCallback(() => {
     setPendingMigration(null);
+    // 放弃后回到一份空作品：旧数据仍留在 v1 键，绝不把「未接受的迁移预览」当作作品落盘
+    setStack({ items: [emptyComposition()], index: 0, labels: ['初始'] });
     setLoadError('已放弃旧谱迁移：旧数据仍保留在 ib-composer:project:v1，可随时重新导入');
   }, []);
 
@@ -261,6 +263,8 @@ export function useCycleProject(): CycleProjectStore {
     if (result.kind === 'legacy') {
       const report = migrateLegacyProject(parsed);
       setPendingMigration(report);
+      // 预览也要进入草稿，否则「接受迁移」会保存成当前草稿而不是迁移结果
+      setStack({ items: [report.project], index: 0, labels: ['初始'] });
       return {
         ok: false,
         message: report.blocking

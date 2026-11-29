@@ -347,15 +347,6 @@ export function audibleAt(clip: CycleClip, slotIndex: number, unit: number): boo
   return focus === null || focus === slotIndex;
 }
 
-export function emptyDesiredStage(unit = 0): DesiredSlotState[] {
-  return Array.from({ length: SLOT_COUNT }, (_, slotIndex) => ({
-    slotIndex,
-    iconId: null,
-    muted: false,
-    audible: false,
-  }));
-}
-
 function sortedSlots(clip: CycleClip): CycleSlot[] {
   return [...clip.slots].sort((a, b) => a.slotIndex - b.slotIndex);
 }

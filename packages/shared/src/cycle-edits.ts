@@ -38,8 +38,12 @@ function ok(composition: CycleComposition): EditOutcome {
   return { composition, accepted: true, issues: [] };
 }
 
-function reject(composition: CycleComposition, code: string, message: string, extra: Partial<ValidationIssue> = {}): EditOutcome {
-  return { composition, accepted: false, issues: [{ severity: 'error', code, message, ...extra }] };
+function reject(project: CycleComposition, code: string, message: string, extra: Partial<ValidationIssue> = {}): EditOutcome {
+  return {
+    composition: cloneComposition(project),
+    accepted: false,
+    issues: [{ severity: 'error', code, message, ...extra }],
+  };
 }
 
 function withClips(project: CycleComposition, clips: CycleClip[]): CycleComposition {
@@ -180,7 +184,7 @@ export function setClipName(project: CycleComposition, clipId: string, name: str
 export function setClipRepeat(project: CycleComposition, clipId: string, repeat: number): EditOutcome {
   if (!Number.isInteger(repeat) || repeat < 1 || repeat > MAX_CLIP_REPEAT) {
     return reject(
-      cloneComposition(project),
+      project,
       'clip-repeat',
       `重复轮数必须是 1–${MAX_CLIP_REPEAT} 的整数`,
       { clipId },

@@ -525,10 +525,6 @@ ${source}
       return clicked.ok;
     };
 
-    const count = async (selector: string): Promise<number> => {
-      const res = await this.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
-      return Number(res.value) || 0;
-    };
     const want = versionIndex + 1;
     onState({ phase: 'selecting' });
 

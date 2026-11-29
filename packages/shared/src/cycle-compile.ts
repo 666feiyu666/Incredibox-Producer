@@ -19,7 +19,6 @@ import {
   evaluateClipAt,
   silentTailUnits,
   validateComposition,
-  type CycleClip,
   type CycleComposition,
   type DesiredSlotState,
   type ValidationIssue,
@@ -289,21 +288,12 @@ function emptyStage(): DesiredSlotState[] {
 // 兼容桥接：逻辑计划 → 旧 CompositionProject
 // ---------------------------------------------------------------------------
 
-export interface LegacyBridgeOptions {
-  /** 循环试听：计划只有一轮，执行时在边界回绕 */
-  loop?: boolean;
-}
-
 /**
  * 把逻辑计划转成旧事件管线能派发的乐谱：
  * 一个展开循环 = 一个 `bar`，`beatsPerBar = 8`，`beat = 1 + u/1000 × 8`，只生成 `u < 1000` 的即时事件。
  * `EQUIP` 目标仍位于循环起点，是否提前执行由旧调度器的 equipLeadBeats 决定。
  */
-export function planToLegacyProject(
-  plan: LogicalPlan,
-  project: CycleComposition,
-  options: LegacyBridgeOptions = {},
-): CompositionProject {
+export function planToLegacyProject(plan: LogicalPlan, project: CycleComposition): CompositionProject {
   const beatsPerBar = LEGACY_BEATS_PER_CYCLE;
   const durationSec =
     project.timing.confirmed && project.timing.referenceDurationSec !== null && project.timing.referenceDurationSec > 0

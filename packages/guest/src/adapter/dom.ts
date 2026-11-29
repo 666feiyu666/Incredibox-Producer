@@ -373,7 +373,7 @@ export class DomAdapter extends BaseAdapter {
     if (stage) stage.solo = solo;
   }
 
-  toggleRecord(recording: boolean): void {
+  toggleRecord(_recording: boolean): void {
     const selector = this.config.domProfile?.recordSelector;
     let button: HTMLElement | null = null;
     if (selector) button = document.querySelector(selector);

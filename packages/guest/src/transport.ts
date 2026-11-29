@@ -88,7 +88,6 @@ export class Transport {
   /** setTimeout 相对 AudioContext 时钟的系统性迟到补偿（秒，指数滑动平均） */
   private timerBias = 0;
   private lastPublishAt = 0;
-  private loggedDegraded = false;
 
   constructor(adapter: Adapter, getOptions: () => RuntimeOptions, cb: TransportCallbacks) {
     this.adapter = adapter;
@@ -178,7 +177,6 @@ export class Transport {
     this.fireCount = 0;
     this.lateCount = 0;
     this.timerBias = 0;
-    this.loggedDegraded = false;
     this.snapshot = computeStageStateAtBar(project, this.bar);
     this.preheat(this.snapshot);
     this.armStartedAt = this.adapter.getAudioTime();

@@ -130,7 +130,7 @@ export class CompositionRunner {
     this.deps.transport.setCursorProvider((bar) => this.cursorFor(bar));
     this.deps.transport.setCompositionMode(mode);
 
-    const legacy = planToLegacyProject(plan, composition, { loop: mode === 'loop' });
+    const legacy = planToLegacyProject(plan, composition);
     const startBar = resolveStartBar(plan, startClipId);
     this.deps.log(
       'info',
