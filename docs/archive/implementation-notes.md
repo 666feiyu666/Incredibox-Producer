@@ -1,6 +1,8 @@
+> 历史归档（2026-11-30）：以下保留当时的实施记录与后续补记，其中旧章节编号、能力描述、录制相关条目和验证次数不作为当前规格或当前验收结论。当前职责与规则见 [设计总览](../design.md)。
+
 # 实施记录：循环片段编排（design.md M1–M3）
 
-> 本文件是实施阶段的交付记录，不是规格。规格仍然在 [design.md](./design.md)，运行说明在 [handbook.md](./handbook.md)。
+> 本文件是实施阶段的交付记录，不是规格。规格仍然在 [当前设计总览](../design.md)，运行说明在 [当前运行手册](../handbook.md)。
 > 记录日期：本轮开发；对应 design.md 的开发计划 M1 / M2 / M3。
 > **后续变更（本次）**：游戏原生录制能力已整体移除 —— `record:start/stop`、`mix:start/abort` 协议、Guest 的 `Mixer`、适配层的 `toggleRecord` / REC 选择器、Host 的「一键自动出带」与「整曲录制」全部删除，`CompositionPlayMode` 收敛为 `once | loop | arrange`。出带改用 OBS Studio 等外部录制工具。下文涉及录制的条目保留为历史记录。
 > **后续变更（再下一次）**：旧 7×N 网格模式整体移除 —— `LegacyWorkspace` / `Bar` / `Grid` / `Palette` / `useProject`、shared 的 `edits.ts`（网格编辑）与 `REC_RED_LINE_SEC` 删除，Host 收敛为单一入口。v1 领域模型（`CompositionProject` / `compileProject` / `state.ts` / `serialize.ts`）仍是 v2 播放的底层管线，**保留**；旧谱迁移能力也保留，只能从「导入」进入。
@@ -105,3 +107,4 @@
 6. **观测能力**：`observesStage` 在真机仍为 false，`observedStage` 没有实现，错误只能靠 cue 回执与日志判断。
 7. **旧 SOLO / 循环内换装**：迁移只给阻塞报告与预览，没有自动改写 UI。
 8. **音色名称**：各版本真实音色名未核实，界面只用「分组 + 编号」。
+

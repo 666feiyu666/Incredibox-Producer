@@ -179,21 +179,12 @@ export function clipById(project: CycleComposition, clipId: string): CycleClip |
   return project.clips.find((clip) => clip.id === clipId) ?? null;
 }
 
-export function clipIndexOf(project: CycleComposition, clipId: string): number {
+function clipIndexOf(project: CycleComposition, clipId: string): number {
   return project.clips.findIndex((clip) => clip.id === clipId);
 }
 
 export function slotOf(clip: CycleClip, slotIndex: number): CycleSlot | null {
   return clip.slots.find((slot) => slot.slotIndex === slotIndex) ?? null;
-}
-
-/**
- * 静态可知「这一轮该槽位一定没有音色」：只有 `clear` 能确定；
- * `hold` 是否有音色取决于上一轮，`set` 看 iconId。UI 提示用。
- */
-export function slotIsSilentByConfig(clip: CycleClip, slotIndex: number): boolean {
-  const slot = slotOf(clip, slotIndex);
-  return !slot || slot.mode === 'clear';
 }
 
 // ---------------------------------------------------------------------------
@@ -314,10 +305,6 @@ export function formatSec(unit: number, durationSec: number | null): string {
   return sec === null ? `${((unit / CYCLE_UNITS) * 100).toFixed(0)}%` : `${sec.toFixed(2)}s`;
 }
 
-export function formatRange(range: CycleRange, durationSec: number | null): string {
-  return `${formatSec(range.start, durationSec)}–${formatSec(range.end, durationSec)}`;
-}
-
 /** 实测时长与作品参考值的容差 §5.1：max(0.05s, 参考值 × 1%) */
 export function durationToleranceSec(referenceSec: number): number {
   return Math.max(0.05, referenceSec * 0.01);
@@ -363,7 +350,7 @@ export function audibleAt(clip: CycleClip, slotIndex: number, unit: number, base
 export type SlotIconBase = ReadonlyArray<number | null>;
 
 /** 槽位在这一轮实际使用的音色：'hold' 沿用基准，'set' 用配置值，'clear' 恒为空 */
-export function resolveSlotIcon(slot: CycleSlot, base?: SlotIconBase): number | null {
+function resolveSlotIcon(slot: CycleSlot, base?: SlotIconBase): number | null {
   if (slot.mode === 'set') return slot.iconId;
   if (slot.mode === 'hold') return base?.[slot.slotIndex] ?? null;
   return null;
@@ -436,13 +423,6 @@ export function silentTailUnits(
   return fromUnit - unit;
 }
 
-/** 从循环起点往后，某槽位连续「听得见」的单位数 */
-export function silentHeadUnits(clip: CycleClip, slotIndex: number, base?: SlotIconBase): number {
-  let unit = 0;
-  while (unit < CYCLE_UNITS && !audibleAt(clip, slotIndex, unit, base)) unit += 1;
-  return unit;
-}
-
 // ---------------------------------------------------------------------------
 // 派生值
 // ---------------------------------------------------------------------------
@@ -451,7 +431,7 @@ export function totalCycleCount(project: CycleComposition): number {
   return project.clips.reduce((sum, clip) => sum + clampRepeat(clip.repeat), 0);
 }
 
-export function clampRepeat(repeat: number): number {
+function clampRepeat(repeat: number): number {
   if (!Number.isFinite(repeat)) return 1;
   return Math.min(MAX_CLIP_REPEAT, Math.max(1, Math.round(repeat)));
 }

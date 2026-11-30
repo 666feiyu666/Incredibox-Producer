@@ -9,7 +9,6 @@ import {
   CYCLE_UNITS,
   MAX_CLIP_REPEAT,
   MAX_TOTAL_CYCLES,
-  audibleAt,
   clipById,
   cloneClip,
   cloneComposition,
@@ -25,7 +24,6 @@ import {
   type CycleRange,
   type CycleSlotMode,
   type FocusRange,
-  type SlotIconBase,
   type TimingInfo,
   type ValidationIssue,
 } from './cycle-project.ts';
@@ -82,7 +80,7 @@ export function setVersionId(project: CycleComposition, versionId: string): Cycl
   return { ...cloneComposition(project), versionId };
 }
 
-export function setTiming(project: CycleComposition, timing: TimingInfo): CycleComposition {
+function setTiming(project: CycleComposition, timing: TimingInfo): CycleComposition {
   return { ...cloneComposition(project), timing: { ...timing } };
 }
 
@@ -97,11 +95,6 @@ export function adoptReferenceDuration(
 ): CycleComposition {
   if (!Number.isFinite(durationSec) || durationSec <= 0) return cloneComposition(project);
   return setTiming(project, { referenceDurationSec: durationSec, source, confirmed: true });
-}
-
-/** 放弃参考时长（回到 0–100% 相对标尺） */
-export function clearReferenceDuration(project: CycleComposition): CycleComposition {
-  return setTiming(project, { referenceDurationSec: null, source: 'unknown', confirmed: false });
 }
 
 /** 新建一个空片段（七个空槽位、无区间、repeat=1），追加到排列末尾 */
@@ -163,7 +156,7 @@ export function removeClip(project: CycleComposition, clipId: string): CycleComp
 }
 
 /** 拖动排序：只改数组顺序，不改变任何片段内容；位置序号是派生值 */
-export function moveClip(project: CycleComposition, fromIndex: number, toIndex: number): CycleComposition {
+function moveClip(project: CycleComposition, fromIndex: number, toIndex: number): CycleComposition {
   const clips = [...project.clips];
   if (fromIndex < 0 || fromIndex >= clips.length) return cloneComposition(project);
   const target = Math.min(Math.max(0, toIndex), clips.length - 1);
@@ -305,14 +298,6 @@ export function addMuteRange(
   return setSlotMuteRanges(project, clipId, slotIndex, [...slot.muteRanges, clamped]);
 }
 
-/** 清除某个槽位的全部静音区间（整轮发声） */
-export function clearSlotMutes(project: CycleComposition, clipId: string, slotIndex: number): CycleComposition {
-  return updateClip(project, clipId, (clip) => ({
-    ...clip,
-    slots: clip.slots.map((s) => (s.slotIndex === slotIndex ? { ...s, muteRanges: [] } : s)),
-  }));
-}
-
 /**
  * 写入突出区间集合。不同目标重叠 → 拒绝并指出冲突位置（不用创建顺序隐式决定优先级）；
  * 同目标重叠/相邻自动合并。
@@ -381,25 +366,10 @@ export function addFocusRange(
   return setFocusRanges(project, clipId, [...clip.focusRanges, { ...clamped, slotIndex }]);
 }
 
-export function removeFocusRangeAt(project: CycleComposition, clipId: string, index: number): CycleComposition {
-  return updateClip(project, clipId, (clip) => ({
-    ...clip,
-    focusRanges: clip.focusRanges.filter((_, i) => i !== index),
-  }));
-}
 
 /** 整轮静音（便捷操作）：`[0,1000)` */
 export function muteWholeCycle(project: CycleComposition, clipId: string, slotIndex: number): EditOutcome {
   return setSlotMuteRanges(project, clipId, slotIndex, [{ start: 0, end: CYCLE_UNITS }]);
-}
-
-/** 片段内的可听时长（单位），用于 UI 摘要；`hold` 槽位需要上一轮末态才能算 */
-export function audibleUnits(clip: CycleClip, slotIndex: number, base?: SlotIconBase): number {
-  let count = 0;
-  for (let unit = 0; unit < CYCLE_UNITS; unit += 1) {
-    if (audibleAt(clip, slotIndex, unit, base)) count += 1;
-  }
-  return count;
 }
 
 /** 片段摘要：按三态统计槽位，以及静音/突出区间数量 */
@@ -420,11 +390,4 @@ export function clipSummary(clip: CycleClip): {
     muteRangeCount: clip.slots.reduce((n, s) => n + s.muteRanges.length, 0),
     focusRangeCount: clip.focusRanges.length,
   };
-}
-
-/** 供 UI 预检：是否允许把区间加到该槽位（只有「撤下」不允许） */
-export function canAddMute(project: CycleComposition, clipId: string, slotIndex: number): boolean {
-  const clip = clipById(project, clipId);
-  const slot = clip ? slotOf(clip, slotIndex) : null;
-  return Boolean(slot && slot.mode !== 'clear');
 }

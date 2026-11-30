@@ -1,5 +1,4 @@
 import type {
-  ActionType,
   CompositionProject,
   CueEvent,
   SlotStage,
@@ -14,7 +13,7 @@ export function newEventId(): string {
   return `ev${Date.now().toString(36)}${idSeq.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function emptySlotStage(slotIndex: number): SlotStage {
+function emptySlotStage(slotIndex: number): SlotStage {
   return { slotIndex, iconId: null, muted: false, solo: false };
 }
 
@@ -123,35 +122,9 @@ export function barDurationSec(project: Pick<CompositionProject, 'bpm' | 'beatsP
   return (60 / project.bpm) * project.beatsPerBar;
 }
 
-/** 整曲时长（秒） */
-export function projectDurationSec(project: CompositionProject): number {
-  return barDurationSec(project) * project.totalBars;
-}
-
 export function beatsToFraction(beat: number, beatsPerBar: number): number {
   const f = (beat - 1) / beatsPerBar;
   return Math.min(0.999999, Math.max(0, f));
-}
-
-export function fractionToBeat(fraction: number, beatsPerBar: number): number {
-  return fraction * beatsPerBar + 1;
-}
-
-export function actionLabel(action: ActionType): string {
-  switch (action) {
-    case 'EQUIP':
-      return '穿戴';
-    case 'MUTE':
-      return '静音';
-    case 'UNMUTE':
-      return '解除静音';
-    case 'SOLO':
-      return '独奏';
-    case 'CLEAR':
-      return '清空';
-    default:
-      return action;
-  }
 }
 
 /** 深拷贝（乐谱都是纯 JSON 数据） */

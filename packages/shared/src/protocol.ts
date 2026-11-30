@@ -1,5 +1,4 @@
 import type {
-  ActionType,
   CompositionProject,
   DomProfile,
   FiredCue,
@@ -121,5 +120,3 @@ export type GuestCommand = Exclude<HostCommand, { type: 'hello' } | { type: 'pin
 
 /** 兼容类型：真实游戏适配时自定义 DOM 选择器画像 */
 export type { DomProfile };
-
-export type TimingAction = Extract<ActionType, 'EQUIP' | 'MUTE' | 'UNMUTE' | 'SOLO' | 'CLEAR'>;

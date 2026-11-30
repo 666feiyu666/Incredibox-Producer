@@ -12,7 +12,7 @@ export interface IconMeta {
 
 export type IconGroup = 'beats' | 'effects' | 'melodies' | 'voices';
 
-export const ICON_GROUPS: Array<{ id: IconGroup; label: string; hint: string }> = [
+const ICON_GROUPS: Array<{ id: IconGroup; label: string; hint: string }> = [
   { id: 'beats', label: 'Beats', hint: '节奏骨架' },
   { id: 'effects', label: 'Effects', hint: '音效点缀' },
   { id: 'melodies', label: 'Melodies', hint: '旋律 / 和声' },
@@ -57,26 +57,20 @@ export function iconMeta(id: number | null | undefined): IconMeta | null {
 }
 
 /** 分组显示名（Beats / Effects / Melodies / Voices） */
-export function iconGroupLabel(group: IconGroup): string {
+function iconGroupLabel(group: IconGroup): string {
   return ICON_GROUPS.find((g) => g.id === group)?.label ?? group;
 }
 
 /**
  * 可追溯的音色标识（design.md §3）：`Melodies #10`。
  *
- * 各版本的真实音色名尚未逐一核实，所以 v2 编辑器不再把通用的 Bass / Bell 之类的名字
- * 当成「某个版本里的真实声音名称」；需要版本说明时由界面另外展示 `versionId`。
- * 旧的 `iconName()` 只保留给 v1 网格诊断视图。
+ * 各版本的真实音色名尚未逐一核实，所以 v2 编辑器只用「分组 + 编号」，
+ * 不把通用的 Bass / Bell 之类的名字当成某个版本里的真实声音名称。
  */
 export function iconDisplayLabel(iconId: number | null | undefined): string {
   const meta = iconMeta(iconId);
   if (!meta) return iconId === null || iconId === undefined ? '空' : `#${iconId}`;
   return `${iconGroupLabel(meta.group)} #${meta.id}`;
-}
-
-export function iconName(id: number | null | undefined): string {
-  const meta = iconMeta(id);
-  return meta ? meta.name : id === null || id === undefined ? '空' : `#${id}`;
 }
 
 export interface VersionPreset {
@@ -103,7 +97,3 @@ export const VERSION_PRESETS: VersionPreset[] = [
   { id: 'V9_WeLikeToParty', label: 'V9 We Like to Party', bpm: 126, beatsPerBar: 16 },
   { id: 'SIM_Test', label: '模拟器测试曲目', bpm: 120, beatsPerBar: 8 },
 ];
-
-export function versionPreset(id: string): VersionPreset {
-  return VERSION_PRESETS.find((v) => v.id === id) ?? VERSION_PRESETS[0]!;
-}

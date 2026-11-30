@@ -143,18 +143,3 @@ export function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));
 }
-
-/** 派发某小节时应当跳过的小节号：起点之前的一律交给舞台预热 */
-export function cuesForBar(
-  compiled: CompiledProject,
-  fireBar: number,
-): CompiledCue[] {
-  return compiled.byFireBar.get(fireBar) ?? [];
-}
-
-/** 该小节是否包含需要提前派发的换装指令 */
-export function barHasPreEquip(compiled: CompiledProject, bar: number): boolean {
-  const cues = compiled.byFireBar.get(bar);
-  if (!cues) return false;
-  return cues.some((c) => c.preEquip);
-}

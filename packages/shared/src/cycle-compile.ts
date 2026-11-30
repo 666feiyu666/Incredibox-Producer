@@ -29,7 +29,7 @@ import type { CompositionProject, CueEvent } from './types.ts';
 import { SLOT_COUNT } from './types.ts';
 
 /** 旧协议换算尺度：一个循环固定 8 拍（不是音乐拍号） */
-export const LEGACY_BEATS_PER_CYCLE = 8;
+const LEGACY_BEATS_PER_CYCLE = 8;
 
 export type StageChangeKind = 'equip' | 'clear' | 'mute' | 'unmute';
 
@@ -321,7 +321,7 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
 }
 
 /** 已确认的参考循环时长（秒）；未确认返回 null（不猜） */
-export function resolveDuration(project: CycleComposition): number | null {
+function resolveDuration(project: CycleComposition): number | null {
   const { referenceDurationSec, confirmed } = project.timing;
   if (!confirmed || referenceDurationSec === null || !(referenceDurationSec > 0)) return null;
   return referenceDurationSec;
@@ -680,13 +680,4 @@ function iconBySlot(stage: DesiredSlotState[]): Map<number, number> {
     if (slot.iconId !== null) map.set(slot.iconId, slot.slotIndex);
   }
   return map;
-}
-
-/** 便捷：从作品直接算一份逻辑计划与执行规划 */
-export function planComposition(
-  project: CycleComposition,
-  options: PlanExecutionOptions & ExpandOptions & { capabilities?: DeviceCapabilities } = {},
-): { plan: LogicalPlan; execution: ExecutionPlan } {
-  const plan = compileComposition(project, options);
-  return { plan, execution: planExecution(plan, options.capabilities ?? DEFAULT_DEVICE_CAPABILITIES, options) };
 }
