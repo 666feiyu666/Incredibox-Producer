@@ -16,7 +16,6 @@ import {
   type ValidationIssue,
 } from '@ic/shared';
 import type { Adapter } from './adapter/index.ts';
-import type { Mixer } from './mixer.ts';
 import type { Transport } from './transport.ts';
 
 export interface CompositionRunRequest {
@@ -29,7 +28,6 @@ export interface CompositionRunRequest {
 export interface CompositionRunnerDeps {
   adapter: Adapter;
   transport: Transport;
-  mixer: Mixer;
   getOptions: () => RuntimeOptions;
   log: (level: 'info' | 'warn' | 'error' | 'success', message: string) => void;
   /** 把可定位的问题送回 Host（播放被拒绝时同样上报） */
@@ -41,8 +39,8 @@ export interface CompositionRunnerDeps {
  *
  * 职责：
  *  1. 用不可变的作品快照编译逻辑计划，并按当前适配层能力做执行规划；
- *  2. 有阻塞级问题时**拒绝起播**并把可定位原因送回 Host，绝不「带着警告继续录」；
- *  3. 起播前关闭 autoBonus、上报播放头，停止时取消未执行输入 / 停录 / 静音受控舞台 / 恢复偏好；
+ *  2. 有阻塞级问题时**拒绝起播**并把可定位原因送回 Host，绝不「带着警告继续播」；
+ *  3. 起播前关闭 autoBonus、上报播放头，停止时取消未执行输入 / 静音受控舞台 / 恢复偏好；
  *  4. 每次运行有独立 runId，停止或新运行后旧运行的回包被丢弃。
  */
 export class CompositionRunner {
@@ -80,7 +78,7 @@ export class CompositionRunner {
     const plan = compileComposition(composition, singleCycle ? { clipId: startClipId, maxCycles: 1 } : {});
     const capabilities = this.capabilities();
     const execution = planExecution(plan, capabilities, {
-      mode: mode === 'record' ? 'record' : 'arrange',
+      mode: 'arrange',
       loop: mode === 'loop',
     });
 
@@ -134,20 +132,15 @@ export class CompositionRunner {
     const startBar = resolveStartBar(plan, startClipId);
     this.deps.log(
       'info',
-      `开始${mode === 'record' ? '录制' : mode === 'loop' ? '循环试听' : mode === 'once' ? '试听' : '演奏'}：` +
+      `开始${mode === 'loop' ? '循环试听' : mode === 'once' ? '试听' : '演奏'}：` +
         `${plan.cycles.length} 轮，从第 ${startBar} 轮（片段 ${startClipId ?? '首张'}）开始`,
     );
 
-    if (mode === 'record') {
-      this.deps.mixer.start(legacy, startBar);
-      // 同一份快照、同一份计划：录制走 Mixer → Transport('record')，不由 Host 另行编译
-    } else {
-      this.deps.transport.start(legacy, startBar, 'play', { loop: mode === 'loop' });
-    }
+    this.deps.transport.start(legacy, startBar, 'play', { loop: mode === 'loop' });
     return true;
   }
 
-  /** 显式停止：取消未执行输入、停录、静音受控舞台、恢复偏好 */
+  /** 显式停止：取消未执行输入、静音受控舞台、恢复偏好 */
   stop(silent = false): void {
     const active = this.runId !== null;
     if (!active) {
@@ -155,7 +148,6 @@ export class CompositionRunner {
       this.deps.transport.setCompositionMode(undefined);
       return;
     }
-    this.deps.mixer.abort();
     this.deps.transport.stop();
     this.deps.transport.setCursorProvider(null);
     this.deps.transport.setCompositionMode(undefined);

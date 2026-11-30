@@ -279,15 +279,6 @@ describe('设备执行规划（先检查再执行）', () => {
     expect(execution.issues.some((i) => i.code === 'transition-unverified')).toBe(true);
   });
 
-  it('录制上限按兼容默认值检查，超出时阻塞', () => {
-    const clips = Array.from({ length: 30 }, (_, i) => clipWith([[0, 0]], { id: `c${i}`, name: `c${i}` }));
-    const plan = compileComposition(composition(clips));
-    const execution = planExecution(plan, SIM_CAPABILITIES, { mode: 'record' });
-    expect(execution.totalDurationSec).toBe(240);
-    expect(execution.issues.some((i) => i.code === 'record-over-limit')).toBe(true);
-    expect(execution.blocking).toBe(true);
-  });
-
   it('循环试听把尾→头转场按片段自己检查', () => {
     const a = clipWith([[0, 0]], { id: 'a' });
     const loopPlan = compileComposition(composition([a]), { clipId: 'a', maxCycles: 1 });

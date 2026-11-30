@@ -64,15 +64,6 @@ export function LegacyWorkspace({
     return () => window.clearTimeout(timer);
   }, [bridge, project]);
 
-  // ---- 提示条 ----
-  useEffect(() => {
-    if (!bridge.mix) return;
-    const tone = bridge.mix.phase === 'error' ? 'rose' : bridge.mix.phase === 'done' ? 'cyan' : 'amber';
-    setBanner({ tone, text: `自动出带 · ${bridge.mix.phase}${bridge.mix.message ? ` — ${bridge.mix.message}` : ''}` });
-    const timer = window.setTimeout(() => setBanner(null), 5200);
-    return () => window.clearTimeout(timer);
-  }, [bridge.mix]);
-
   // ---- 网格操作 ----
   const paint = useCallback(
     (slot: number, bar: number) => {
@@ -172,9 +163,6 @@ export function LegacyWorkspace({
       stop: () => transport.stop(),
       syncStage: () => transport.syncStage(selection?.fromBar ?? playFrom),
       clearStage: () => bridge.send({ type: 'stage:clear' }),
-      mix: () => bridge.send({ type: 'mix:start', project, startBar: 1 }),
-      abortMix: () => bridge.send({ type: 'mix:abort' }),
-      record: (on: boolean) => bridge.send({ type: on ? 'record:start' : 'record:stop' }),
       copy: doCopy,
       paste: doPaste,
       undo: store.undo,

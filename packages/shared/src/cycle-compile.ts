@@ -374,8 +374,6 @@ export interface DeviceCapabilities {
   canPrepareAhead: boolean;
   /** 是否能从游戏观测实际舞台（false 时状态只能标 unknown） */
   observesStage: boolean;
-  /** 录制上限（秒）；null 表示版本未知 */
-  recordMaxSec: number | null;
 }
 
 /** 模拟器（确定性舞台）的能力假设 */
@@ -384,19 +382,16 @@ export const SIM_CAPABILITIES: DeviceCapabilities = {
   equipPrepWindowSec: 0.12,
   canPrepareAhead: true,
   observesStage: true,
-  recordMaxSec: 180,
 };
 
 /**
  * 真机兼容默认值：全部来自「待确认」的经验值。
- * 现有 180 秒录制上限只是兼容默认，不能宣称适用所有版本。
  */
 export const DEFAULT_DEVICE_CAPABILITIES: DeviceCapabilities = {
   minActionIntervalSec: 0.09,
   equipPrepWindowSec: 0.3,
   canPrepareAhead: true,
   observesStage: false,
-  recordMaxSec: 180,
 };
 
 export type TransitionKind = 'same' | 'clear' | 'prepare' | 'replace' | 'reuse';
@@ -425,7 +420,7 @@ export interface ExecutionPlan {
 export interface PlanExecutionOptions {
   /** 循环试听：尾→头转场按「本片段自己」检查 */
   loop?: boolean;
-  mode?: 'preview' | 'arrange' | 'record';
+  mode?: 'preview' | 'arrange';
 }
 
 /**
@@ -616,24 +611,6 @@ export function planExecution(
 
   const totalDurationSec =
     durationSec === null ? null : plan.cycles.length * durationSec;
-
-  if (options.mode === 'record') {
-    if (capabilities.recordMaxSec === null) {
-      issues.push({
-        severity: 'warning',
-        code: 'record-limit-unknown',
-        message: '当前版本的录制上限未确认：开始录制前请自行确认游戏内上限',
-      });
-    } else if (totalDurationSec !== null && totalDurationSec > capabilities.recordMaxSec) {
-      issues.push({
-        severity: 'error',
-        code: 'record-over-limit',
-        message:
-          `计划时长 ${totalDurationSec.toFixed(1)}s 超过录制上限 ${capabilities.recordMaxSec}s` +
-          `（该上限只是兼容默认值，需按版本核对）`,
-      });
-    }
-  }
 
   return {
     instructions: plan.instructions,

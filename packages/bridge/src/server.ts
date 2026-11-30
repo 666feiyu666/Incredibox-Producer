@@ -112,10 +112,6 @@ async function handleHostCommand(command: HostCommand, socket: WebSocket): Promi
       hub.setOptions(command.options);
       await forward(command);
       return;
-    case 'mix:start':
-      hub.setProject(command.project);
-      await forward(command);
-      return;
     case 'composition:play':
       // Bridge 保存一份可恢复的草稿；重连后不会自动恢复未确认的演奏
       hub.setComposition(command.composition);
@@ -131,9 +127,6 @@ async function handleHostCommand(command: HostCommand, socket: WebSocket): Promi
       return;
     case 'transport:stop':
     case 'stage:clear':
-    case 'record:start':
-    case 'record:stop':
-    case 'mix:abort':
     case 'probe':
     case 'adapter:command':
       await forward(command);

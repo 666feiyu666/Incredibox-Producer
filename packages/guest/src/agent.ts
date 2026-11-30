@@ -5,13 +5,11 @@ import {
   type GuestCommand,
   type GuestInfo,
   type GuestMessage,
-  type MixPhase,
   type RuntimeOptions,
 } from '@ic/shared';
 import { createAdapter, type Adapter } from './adapter/index.ts';
 import { CompositionRunner } from './composition-runner.ts';
 import { Link } from './link.ts';
-import { Mixer } from './mixer.ts';
 import { Transport, type TransportCallbacks } from './transport.ts';
 import { logToConsole } from './util.ts';
 
@@ -23,14 +21,13 @@ export interface AgentConfig {
 }
 
 /**
- * 运行时总控：把 Bridge 发来的指令翻译成 adapter / transport / mixer 的动作，
+ * 运行时总控：把 Bridge 发来的指令翻译成 adapter / transport 的动作，
  * 并把播放状态、指令执行回执、日志推回 Bridge。
  */
 export class Agent {
   adapter: Adapter;
   transport: Transport;
   composition: CompositionRunner;
-  private mixer: Mixer;
   private link: Link;
   private options: RuntimeOptions;
   private project: CompositionProject | null = null;
@@ -54,7 +51,6 @@ export class Agent {
     // 手势执行下沉到 Bridge：真机只认真实 CDP 输入，Guest 只负责算坐标和时机
     this.adapter.setInputSink((ops) => this.send({ type: 'input:exec', ops }));
     this.transport = new Transport(this.adapter, () => this.options, this.buildCallbacks());
-    this.mixer = this.buildMixer();
     this.composition = this.buildCompositionRunner();
 
     this.send({ type: 'hello', info: this.getInfo() });
@@ -81,13 +77,11 @@ export class Agent {
           },
         });
       },
-      onBarStart: (bar, mode) => {
-        this.mixer.onBarStart(bar, mode);
+      onBarStart: () => {
         this.send({ type: 'tick', state: this.transport.getState() });
       },
       onState: (state) => this.send({ type: 'tick', state }),
       onFinish: (reason) => {
-        this.mixer.onFinish(reason);
         this.composition.onTransportFinish(reason);
         this.send({ type: 'tick', state: this.transport.getState() });
       },
@@ -95,22 +89,10 @@ export class Agent {
     };
   }
 
-  private buildMixer(): Mixer {
-    return new Mixer({
-      adapter: this.adapter,
-      transport: this.transport,
-      emit: (phase: MixPhase, message?: string) =>
-        this.send({ type: 'mix', phase, ...(message ? { message } : {}) }),
-      log: (level, message) => this.log(level, message),
-      getOptions: () => this.options,
-    });
-  }
-
   private buildCompositionRunner(): CompositionRunner {
     return new CompositionRunner({
       adapter: this.adapter,
       transport: this.transport,
-      mixer: this.mixer,
       getOptions: () => this.options,
       log: (level, message) => this.log(level, message),
       emitIssues: (runId, issues) =>
@@ -184,11 +166,9 @@ export class Agent {
       case 'transport:play':
         if (cmd.options) this.applyOptions(cmd.options);
         this.project = cmd.project;
-        this.mixer.abort();
         this.transport.start(cmd.project, cmd.startBar, 'play');
         break;
       case 'transport:stop':
-        this.mixer.abort();
         this.transport.stop();
         this.log('info', '播放已停止');
         break;
@@ -210,21 +190,6 @@ export class Agent {
         break;
       case 'adapter:command':
         this.runAdapterCommand(cmd.command);
-        break;
-      case 'record:start':
-        this.adapter.toggleRecord(true);
-        this.log('info', '已触发游戏 REC');
-        break;
-      case 'record:stop':
-        this.adapter.toggleRecord(false);
-        this.log('info', '已停止游戏 REC');
-        break;
-      case 'mix:start':
-        this.project = cmd.project;
-        this.mixer.start(cmd.project, cmd.startBar ?? 1);
-        break;
-      case 'mix:abort':
-        this.mixer.abort();
         break;
       case 'composition:play':
         if (cmd.options) this.applyOptions(cmd.options);
@@ -266,9 +231,6 @@ export class Agent {
       case 'clear':
         this.adapter.clearSlot(slot);
         break;
-      case 'record':
-        this.adapter.toggleRecord(command.on ?? true);
-        break;
       default:
         this.log('warn', `未知的 adapter 指令：${String(command.kind)}`);
         return;
@@ -300,7 +262,7 @@ export class Agent {
     this.send({ type: 'tick', state: this.transport.getState() });
   }
 
-  /** 切换适配层：重建 adapter / transport / mixer，必要时续播 */
+  /** 切换适配层：重建 adapter / transport，必要时续播 */
   private rebuildAdapter(): void {
     const wasPlaying = this.transport.isRunning;
     const bar = this.transport.currentBar;
@@ -314,7 +276,6 @@ export class Agent {
     this.adapter.setInputSink((ops) => this.send({ type: 'input:exec', ops }));
     this.adapter.setLogSink((level, message) => this.log(level, message));
     this.transport = new Transport(this.adapter, () => this.options, this.buildCallbacks());
-    this.mixer = this.buildMixer();
     this.composition = this.buildCompositionRunner();
     if (wasPlaying && this.project) this.transport.start(this.project, bar, 'play');
     this.send({ type: 'hello', info: this.getInfo() });

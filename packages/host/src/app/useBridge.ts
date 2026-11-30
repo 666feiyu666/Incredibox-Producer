@@ -6,7 +6,6 @@ import {
   type GuestInfo,
   type HostCommand,
   type LogEntry,
-  type MixPhase,
   type PlaybackState,
   type ProbeReport,
   type RuntimeOptions,
@@ -22,7 +21,6 @@ export interface BridgeState {
   options: RuntimeOptions;
   logs: LogEntry[];
   probe: ProbeReport | null;
-  mix: { phase: MixPhase; message?: string } | null;
   lastCue: FiredCue | null;
   serverVersion: string | null;
   /** 切版本流程状态 */
@@ -39,7 +37,6 @@ const EMPTY: BridgeState = {
   options: { ...DEFAULT_RUNTIME_OPTIONS },
   logs: [],
   probe: null,
-  mix: null,
   lastCue: null,
   serverVersion: null,
   version: null,
@@ -81,9 +78,7 @@ export function useBridge() {
           return { ...prev, logs: [...prev.logs, event.entry].slice(-240) };
         case 'cue':
           return { ...prev, lastCue: event.cue };
-        case 'mix':
-          return { ...prev, mix: { phase: event.phase, ...(event.message ? { message: event.message } : {}) } };
-        case 'probe':
+        case 'probe':        case 'probe':
           return { ...prev, probe: event.report };
         case 'version':
           return { ...prev, version: event.state };

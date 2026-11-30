@@ -144,10 +144,6 @@ export class Hub {
       case 'cue':
         this.broadcast({ type: 'cue', cue: msg.cue });
         break;
-      case 'mix':
-        this.broadcast({ type: 'mix', phase: msg.phase, ...(msg.message ? { message: msg.message } : {}) });
-        this.log(msg.phase === 'error' ? 'error' : 'info', 'guest', `自动出带：${msg.phase}${msg.message ? ` — ${msg.message}` : ''}`);
-        break;
       case 'probe':
         this.broadcast({ type: 'probe', report: msg.report });
         break;

@@ -15,14 +15,14 @@ import { describe } from '../util.ts';
 
 export interface AdapterConfig {
   loopOverrideSec: number | null;
-  domProfile: { slotSelector?: string; iconSelector?: string; recordSelector?: string } | null;
+  domProfile: { slotSelector?: string; iconSelector?: string } | null;
   /** 自动播放游戏提示的 bonus（见 RuntimeOptions.autoBonus） */
   autoBonus: boolean;
 }
 
 /**
  * 适配层基类：统一处理「时钟读取 + 舞台状态影子跟踪 + 探测报告」，
- * 子类只需要实现 5 个控制原语（equip / clear / mute / solo / record）。
+ * 子类只需要实现 4 个控制原语（equip / clear / mute / solo）。
  */
 export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
   abstract readonly kind: AdapterKind;
@@ -70,7 +70,6 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
   abstract clearSlot(slotIndex: number): void;
   abstract setMute(slotIndex: number, muted: boolean): void;
   abstract setSolo(slotIndex: number, solo: boolean): void;
-  abstract toggleRecord(recording: boolean): void;
 
   /** 子类覆盖：清理自身 hook */
   dispose(): void {
@@ -139,9 +138,8 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
   protected probeDetails(): {
     slots: ProbeReport['slots'];
     icons: ProbeReport['icons'];
-    recordButton: string | null;
   } {
-    return { slots: [], icons: [], recordButton: null };
+    return { slots: [], icons: [] };
   }
 
   probe(): ProbeReport {
@@ -158,7 +156,6 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
       loopCandidates: this.safeCandidates(),
       slots: details.slots,
       icons: details.icons,
-      recordButton: details.recordButton,
       globals: scanGlobals(),
       notes: [...this.notes, ...this.clockNotes()],
     };
@@ -168,7 +165,7 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
     try {
       return this.probeDetails();
     } catch (err) {
-      return { slots: [], icons: [], recordButton: null, note: String(err) };
+      return { slots: [], icons: [], note: String(err) };
     }
   }
 

@@ -294,16 +294,6 @@ export function Settings({
               className="w-40"
             />
           </Field>
-          <Field label="REC">
-            <TextInput
-              value={options.domProfile?.recordSelector ?? ''}
-              placeholder=".rec"
-              onChange={(e) =>
-                onOptions({ domProfile: { ...(options.domProfile ?? {}), recordSelector: e.target.value || undefined } })
-              }
-              className="w-40"
-            />
-          </Field>
         </div>
       </div>
 
@@ -410,7 +400,6 @@ export function ProbePanel({ report, onRefresh }: { report: ProbeReport | null; 
               ))}
             </ul>
           </div>
-          {report.recordButton && <div className="text-slate-500">REC: {report.recordButton}</div>}
         </div>
       )}
     </Panel>

@@ -12,7 +12,6 @@
         --ink: #e6edf7;
         --dim: #8698b8;
         --accent: #22d3ee;
-        --rec: #f43f5e;
       }
       * { box-sizing: border-box; }
       body {
@@ -70,9 +69,6 @@
         letter-spacing: 0.04em;
       }
       .btn:hover { border-color: #3b5280; }
-      .btn.rec { border-color: #52203a; background: #2a1224; color: #fda4af; }
-      .btn.rec.on { background: var(--rec); color: white; border-color: var(--rec); animation: pulse 1s infinite; }
-      @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(244, 63, 94, 0.18); } }
       main { display: grid; grid-template-columns: 1fr 320px; gap: 18px; padding: 18px 22px 40px; }
       .stage-wrap, .side { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
       .stage-wrap { padding: 20px; }
@@ -148,18 +144,6 @@
       .log .t { color: #4b5c7d; margin-right: 6px; }
       .log .ok { color: #4ade80; }
       .log .warn { color: #fbbf24; }
-      .dialog-mask {
-        position: fixed; inset: 0; background: rgba(4, 8, 16, 0.72);
-        display: none; place-items: center; z-index: 50;
-      }
-      .dialog-mask.show { display: grid; }
-      .dialog {
-        background: #131c31; border: 1px solid #33507f; border-radius: 16px;
-        padding: 22px 26px; width: 380px; text-align: center;
-      }
-      .dialog h2 { margin: 0 0 6px; font-size: 15px; }
-      .dialog p { margin: 0 0 16px; font-size: 12px; color: var(--dim); }
-      .dialog .btn { width: 100%; }
       .hint { margin-top: 10px; font-size: 11px; color: #4b5c7d; }
     </style>
   </head>
@@ -173,7 +157,6 @@
       </div>
       <button class="btn" id="unmute-all">全员解除静音</button>
       <button class="btn" id="clear-all">清空舞台</button>
-      <button class="btn rec" id="rec" data-rec>REC</button>
     </header>
     <main>
       <section class="stage-wrap">
@@ -187,13 +170,6 @@
         <div class="log" id="log"></div>
       </aside>
     </main>
-    <div class="dialog-mask" id="dialog-mask">
-      <div class="dialog">
-        <h2>Mix 录制完成</h2>
-        <p id="dialog-text">你的作品已生成</p>
-        <button class="btn" id="dialog-ok">保存并关闭</button>
-      </div>
-    </div>
     <script src="./sim.js"></script>
   </body>
 </html>

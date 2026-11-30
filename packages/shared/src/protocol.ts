@@ -11,8 +11,8 @@ import type {
 } from './types.ts';
 import type { CycleComposition, ValidationIssue } from './cycle-project.ts';
 
-/** v2 片段演奏的三种模式（录制是 arrangement 的一种执行方式） */
-export type CompositionPlayMode = 'once' | 'loop' | 'arrange' | 'record';
+/** v2 片段演奏的三种模式 */
+export type CompositionPlayMode = 'once' | 'loop' | 'arrange';
 
 /** Host 浏览器 → Bridge（WebSocket 文本帧） */
 export type HostCommand =
@@ -29,10 +29,6 @@ export type HostCommand =
   | { type: 'stage:clear' }
   | { type: 'options:set'; options: Partial<RuntimeOptions> }
   | { type: 'adapter:command'; command: AdapterCommand }
-  | { type: 'record:start' }
-  | { type: 'record:stop' }
-  | { type: 'mix:start'; project: CompositionProject; startBar?: number }
-  | { type: 'mix:abort' }
   /**
    * v2：按不可变的作品快照演奏。
    * 不复用 `project:sync` 字段，避免把 v2 对象塞进旧乐谱协议。
@@ -53,7 +49,7 @@ export type HostCommand =
   | { type: 'ping' };
 
 export interface AdapterCommand {
-  kind: 'equip' | 'mute' | 'solo' | 'clear' | 'record';
+  kind: 'equip' | 'mute' | 'solo' | 'clear';
   slotIndex?: number;
   iconId?: number;
   on?: boolean;
@@ -73,7 +69,6 @@ export type BridgeEvent =
   | { type: 'log'; entry: LogEntry }
   | { type: 'tick'; state: PlaybackState; options: RuntimeOptions }
   | { type: 'cue'; cue: FiredCue }
-  | { type: 'mix'; phase: MixPhase; message?: string }
   | { type: 'probe'; report: ProbeReport }
   | { type: 'version'; state: VersionSwitchState }
   /** v2：可定位到片段/轮次/位置的问题（播放被拒绝或降级时也会出现） */
@@ -89,8 +84,6 @@ export interface VersionSwitchState {
   detected?: string;
   message?: string;
 }
-
-export type MixPhase = 'start' | 'armed' | 'recording' | 'done' | 'error';
 
 /**
  * 输入执行请求。
@@ -116,7 +109,6 @@ export type GuestMessage =
   | { type: 'status'; info: GuestInfo }
   | { type: 'tick'; state: PlaybackState }
   | { type: 'cue'; cue: FiredCue }
-  | { type: 'mix'; phase: MixPhase; message?: string }
   | { type: 'probe'; report: ProbeReport }
   | { type: 'log'; level: LogEntry['level']; message: string }
   /** v2：播放前/播放中的可定位问题（含被拒绝的原因） */

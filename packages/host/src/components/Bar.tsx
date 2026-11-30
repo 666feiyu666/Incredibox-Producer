@@ -138,9 +138,6 @@ export function TransportBar({
     stop: () => void;
     syncStage: () => void;
     clearStage: () => void;
-    mix: () => void;
-    abortMix: () => void;
-    record: (on: boolean) => void;
     copy: () => void;
     paste: () => void;
     undo: () => void;
@@ -153,7 +150,6 @@ export function TransportBar({
   };
 }) {
   const playing = bridge.tick?.playing ?? false;
-  const recording = bridge.tick?.recording ?? false;
   const kind = bridge.tick?.mode ?? 'idle';
   const disabled = !bridge.guest;
   return (
@@ -166,20 +162,6 @@ export function TransportBar({
       </Button>
       <Button variant={playing ? 'danger' : 'default'} onClick={actions.stop} disabled={!playing}>
         ⏹ 停止
-      </Button>
-      <Button
-        variant="active"
-        onClick={actions.mix}
-        disabled={disabled || kind === 'mix' || playing}
-        title="清空舞台 → 按边界触发 REC → 零误差执行整首 → 自动停止录制"
-      >
-        ⏺ 一键自动出带
-      </Button>
-      <Button onClick={() => actions.record(true)} disabled={disabled || recording}>
-        手动 REC 开
-      </Button>
-      <Button onClick={() => actions.record(false)} disabled={!recording}>
-        手动 REC 停
       </Button>
 
       <Separator />

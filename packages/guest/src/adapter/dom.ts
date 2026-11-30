@@ -27,8 +27,6 @@ const ICON_SELECTORS = [
   '[draggable="true"]',
 ];
 
-const REC_SELECTORS = ['[data-rec]', '#rec', '[class*="icon-game-bt-record"]', '.rec', '[class*="record"]'];
-
 /**
  * 自动接 bonus 的观察窗口。必须盖住「最后一个音色就位 → 按钮开始弹跳」的延迟：
  * 实测（V5 Brazil）这一步可能跨一整个循环（8s），旧值 2.5s 会刚好错过。
@@ -373,58 +371,15 @@ export class DomAdapter extends BaseAdapter {
     if (stage) stage.solo = solo;
   }
 
-  toggleRecord(_recording: boolean): void {
-    const selector = this.config.domProfile?.recordSelector;
-    let button: HTMLElement | null = null;
-    if (selector) button = document.querySelector(selector);
-    if (!button) {
-      for (const candidate of REC_SELECTORS) {
-        const el = document.querySelector(candidate);
-        if (el instanceof HTMLElement && isVisible(el)) {
-          button = el;
-          break;
-        }
-      }
-    }
-    if (!button) {
-      const byText = Array.from(document.querySelectorAll('button,div,span,a')).find(
-        (el) => el instanceof HTMLElement && isVisible(el) && /^(rec|record|录制)$/i.test((el.textContent ?? '').trim()),
-      );
-      if (byText instanceof HTMLElement) button = byText;
-    }
-    if (!button) {
-      this.markError('未找到 REC 按钮', 'toggleRecord');
-      return;
-    }
-    const point = rectCenter(button);
-    try {
-      this.dispatchPointer(button, 'pointerdown', point);
-      this.dispatchPointer(button, 'pointerup', point);
-      this.dispatchPointer(button, 'click', point);
-    } catch (err) {
-      this.markError(err, 'toggleRecord');
-    }
-  }
-
   protected override probeDetails(): {
     slots: ProbeReport['slots'];
     icons: ProbeReport['icons'];
-    recordButton: string | null;
   } {
     const slotEls = this.ensureSlots();
     const iconEls = this.ensureIcons();
     return {
       slots: slotEls.map((el, index) => ({ index, selector: cssPath(el), label: describe(el) })),
       icons: iconEls.map((el, index) => ({ index, selector: cssPath(el), label: describe(el) })),
-      recordButton: (() => {
-        const selector = this.config.domProfile?.recordSelector;
-        if (selector) return selector;
-        for (const candidate of REC_SELECTORS) {
-          const el = document.querySelector(candidate);
-          if (el) return candidate;
-        }
-        return null;
-      })(),
     };
   }
 }

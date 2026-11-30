@@ -122,10 +122,6 @@ export function CycleWorkspace({
     () => planExecution(compileComposition(project), capabilities, { mode: 'arrange' }),
     [project, capabilities],
   );
-  const recordExecution = useMemo(
-    () => planExecution(compileComposition(project), capabilities, { mode: 'record' }),
-    [project, capabilities],
-  );
 
   const tick = bridge.tick;
   const playing = tick?.playing ?? false;
@@ -140,13 +136,6 @@ export function CycleWorkspace({
     if (blocking.length > 0) list.push(`存在 ${blocking.length} 个阻塞级问题（见右侧「检视」）`);
     return list;
   }, [bridge.guest, project.clips.length, project.timing.confirmed, arrangeExecution.issues]);
-
-  const recordBlockers = useMemo(() => {
-    const list = [...blockers];
-    const blocking = blockingIssues(recordExecution.issues);
-    if (blocking.length > 0) list.push(`录制规划有 ${blocking.length} 个阻塞项（含录制上限）`);
-    return list;
-  }, [blockers, recordExecution.issues]);
 
   const sendPlay = useCallback(
     (mode: CompositionPlayMode) => {
@@ -251,12 +240,6 @@ export function CycleWorkspace({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [playing, selectedClip, sendPlay, stop, store]);
-
-  useEffect(() => {
-    if (!bridge.mix) return;
-    const tone = bridge.mix.phase === 'error' ? 'rose' : bridge.mix.phase === 'done' ? 'cyan' : 'amber';
-    setBanner({ tone, text: `录制 · ${bridge.mix.phase}${bridge.mix.message ? ` — ${bridge.mix.message}` : ''}` });
-  }, [bridge.mix]);
 
   const totalCycles = totalCycleCount(project);
   const totalSec = compositionDurationSec(project);
@@ -447,14 +430,6 @@ export function CycleWorkspace({
           ⏹ 停止
         </Button>
         <span className="mx-0.5 h-5 w-px bg-slate-800" />
-        <Button
-          variant="active"
-          disabled={recordBlockers.length > 0 || playing}
-          onClick={() => sendPlay('record')}
-          title={recordBlockers[0] ?? '按同一份作品快照演奏，并在循环起点同步开始录制'}
-        >
-          ⏺ 整曲录制
-        </Button>
         <Button onClick={() => bridge.send({ type: 'stage:clear' })} disabled={!bridge.guest} title="清空游戏舞台（会暂时失去循环时钟）">
           ⌫ 清空舞台
         </Button>
@@ -581,9 +556,6 @@ export function CycleWorkspace({
                       </div>
                     ))
                 )}
-                <div className="mt-2 px-1 text-[10px] text-slate-600">
-                  录制上限按兼容默认值 {capabilities.recordMaxSec ?? '未知'}s 检查；真机能力仍需按版本测量。
-                </div>
               </Panel>
             </div>
           )}

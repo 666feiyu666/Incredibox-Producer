@@ -5,7 +5,6 @@
  *   · EQUIP 采用「队列」机制：调用后在下一个小节第 1 拍才发声
  *   · MUTE / UNMUTE 即时生效
  *   · 全局循环节拍网格（4s / 8 拍 @120BPM），由真实 AudioContext 驱动
- *   · 原生 REC 按钮 + 录制完成保存弹窗
  *   · 暴露 window.__INCREDIBOX_SIM__ 供脚本控制（等价于「游戏高层 API」）
  *   · 同时支持真实 HTML5 拖拽 / 指针拖拽 + 点击小人静音，便于验证 DOM 适配层
  */
@@ -17,7 +16,6 @@
   const SLOT_COUNT = 7;
   const ICON_COUNT = 20;
   const IDLE_GAIN = 0.55;
-  const REC_LIMIT_SEC = 180;
 
   const GROUPS = [
     { label: 'Beats', from: 0, to: 4, colors: ['#f97316', '#fb7185', '#f59e0b', '#ea580c', '#fbbf24'] },
@@ -52,10 +50,6 @@
   }));
 
   const state = {
-    record: false,
-    recordStart: 0,
-    lastMix: null,
-    mixes: [],
     logs: [],
     loops: 0,
   };
@@ -75,9 +69,6 @@
   const progressEl = document.getElementById('progress');
   const loopInfoEl = document.getElementById('loop-info');
   const beatsEl = document.getElementById('beats');
-  const recBtn = document.getElementById('rec');
-  const dialogMask = document.getElementById('dialog-mask');
-  const dialogText = document.getElementById('dialog-text');
 
   function pushLog(message, kind) {
     state.logs.push({ t: ctx ? Number(ctx.currentTime.toFixed(3)) : 0, message, kind: kind || 'info' });
@@ -260,30 +251,6 @@
     return true;
   }
 
-  function setRecord(on) {
-    ensureAudio();
-    if (on) {
-      if (state.record) return true;
-      state.record = true;
-      state.recordStart = ctx.currentTime;
-      state.mixes.push({ startedAt: state.recordStart });
-      recBtn.classList.add('on');
-      recBtn.textContent = 'STOP';
-      pushLog('REC 开始录制', 'ok');
-      return true;
-    }
-    if (!state.record) return true;
-    state.record = false;
-    const duration = ctx.currentTime - state.recordStart;
-    state.lastMix = { duration: Number(duration.toFixed(3)), slots: snapshot() };
-    recBtn.classList.remove('on');
-    recBtn.textContent = 'REC';
-    pushLog('REC 停止录制，时长 ' + duration.toFixed(2) + 's', 'ok');
-    dialogText.textContent = '已生成 Mix 作品 · 时长 ' + duration.toFixed(2) + 's';
-    dialogMask.classList.add('show');
-    return true;
-  }
-
   function applyPending(t) {
     const boundary = loopStartOf(t);
     const loopIndex = Math.round((boundary - t0) / LOOP_SEC);
@@ -337,7 +304,6 @@
       const dot = document.createElement('b');
       beatsEl.appendChild(dot);
     }
-    recBtn.addEventListener('click', () => setRecord(!state.record));
     document.getElementById('clear-all').addEventListener('click', () => {
       for (let i = 0; i < SLOT_COUNT; i += 1) {
         setMute(i, true);
@@ -347,7 +313,6 @@
     document.getElementById('unmute-all').addEventListener('click', () => {
       for (let i = 0; i < SLOT_COUNT; i += 1) setMute(i, false);
     });
-    document.getElementById('dialog-ok').addEventListener('click', () => dialogMask.classList.remove('show'));
   }
 
   function bindIcon(el, id) {
@@ -455,13 +420,7 @@
       beatsEl.children[i].classList.toggle('on', i === beat);
     }
     if (loopInfoEl) {
-      loopInfoEl.textContent =
-        'loop ' + LOOP_SEC.toFixed(2) + 's · ' + BEATS + ' 拍 · ' +
-        (state.record ? 'REC ' + (t - state.recordStart).toFixed(1) + 's' : 'idle');
-    }
-    if (state.record && t - state.recordStart > REC_LIMIT_SEC) {
-      pushLog('录制超过 ' + REC_LIMIT_SEC + 's 上限，自动停止', 'warn');
-      setRecord(false);
+      loopInfoEl.textContent = 'loop ' + LOOP_SEC.toFixed(2) + 's · ' + BEATS + ' 拍';
     }
   }
 
@@ -499,8 +458,6 @@
   function detail() {
     return {
       clock: getClock(),
-      record: state.record,
-      lastMix: state.lastMix,
       loops: state.loops,
       slots: slots.map((s, i) => ({
         index: i,
@@ -542,7 +499,6 @@
     clear: clearSlot,
     setMute,
     setSolo,
-    setRecord,
     ensureAudio,
     log: (message) => pushLog(String(message)),
   };

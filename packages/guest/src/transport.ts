@@ -13,8 +13,8 @@ import {
 } from '@ic/shared';
 import type { Adapter } from './adapter/index.ts';
 
-export type TransportTarget = 'play' | 'record' | 'sync';
-export type TransportMode = 'idle' | 'arming' | 'playing' | 'recording';
+export type TransportTarget = 'play' | 'sync';
+export type TransportMode = 'idle' | 'arming' | 'playing';
 
 export interface TransportStartOptions {
   /** 循环试听：到末轮边界后回到第 1 轮，重新派发同一轮的边界指令 */
@@ -363,7 +363,7 @@ export class Transport {
     const start = this.adapter.hasLoopClock
       ? (this.adapter.getLoopStartTime() ?? t)
       : this.loopStartAt(t, duration);
-    this.mode = this.target === 'record' ? 'recording' : 'playing';
+    this.mode = 'playing';
     this.advancedBoundary = start;
     this.applySnapshot();
     this.enterBar(this.bar, start);
@@ -507,14 +507,13 @@ export class Transport {
     const cursor = this.mode === 'idle' ? null : (this.cursorProvider?.(this.bar) ?? null);
     return {
       mode: this.mode,
-      playing: this.mode === 'playing' || this.mode === 'recording',
+      playing: this.mode === 'playing',
       bar: this.bar,
       totalBars: this.totalBars,
       progress,
       beat: 1 + progress * beatsPerBar,
       firedCues: this.fireCount,
       lateCues: this.lateCount,
-      recording: this.mode === 'recording',
       slots: this.adapter.getTrackedStage(),
       gamePlaying: this.adapter.playing,
       clockSource: this.adapter.clockSource,

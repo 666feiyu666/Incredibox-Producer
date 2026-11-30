@@ -9,7 +9,6 @@ export interface ExternalGameApi {
   clear(slotIndex: number): void;
   setMute(slotIndex: number, muted: boolean): void;
   setSolo(slotIndex: number, solo: boolean): void;
-  setRecord(on: boolean): void;
   getClock?(): {
     audioTime: number;
     loopDuration: number;
@@ -131,14 +130,6 @@ export class ExternalApiAdapter extends BaseAdapter {
     }
   }
 
-  toggleRecord(recording: boolean): void {
-    try {
-      this.api()?.setRecord(recording);
-    } catch (err) {
-      this.markError(err, 'toggleRecord');
-    }
-  }
-
   /** 每帧回读游戏真实状态，纠正我们对舞台的影子状态 */
   resyncFromApi(): boolean {
     try {
@@ -160,7 +151,6 @@ export class ExternalApiAdapter extends BaseAdapter {
   protected override probeDetails(): {
     slots: ProbeReport['slots'];
     icons: ProbeReport['icons'];
-    recordButton: string | null;
   } {
     return {
       slots: Array.from({ length: 7 }, (_, i) => ({
@@ -173,7 +163,6 @@ export class ExternalApiAdapter extends BaseAdapter {
         selector: `${this.apiName}.equip(slot, ${i})`,
         label: `API 图标 ${i}`,
       })),
-      recordButton: `${this.apiName}.setRecord(true|false)`,
     };
   }
 }

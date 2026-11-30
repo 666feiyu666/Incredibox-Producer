@@ -63,8 +63,6 @@ export interface GameAdapter {
   clearSlot(slotIndex: number): void;
   setMute(slotIndex: number, muted: boolean): void;
   setSolo(slotIndex: number, solo: boolean): void;
-  /** 控制游戏原生 REC 按钮 */
-  toggleRecord(recording: boolean): void;
 }
 
 /** GameAdapter 的可选扩展（不强制，供调度器/UI 增强） */
@@ -112,7 +110,6 @@ export interface ProbeReport {
   loopCandidates: LoopCandidate[];
   slots: Array<{ index: number; selector: string; label: string }>;
   icons: Array<{ index: number; selector: string; label: string }>;
-  recordButton: string | null;
   /** 扫描到的高层全局对象（可能藏着游戏状态机） */
   globals: Array<{ name: string; type: string }>;
   notes: string[];
@@ -149,7 +146,6 @@ export interface RuntimeOptions {
 export interface DomProfile {
   slotSelector?: string;
   iconSelector?: string;
-  recordSelector?: string;
 }
 
 export const DEFAULT_RUNTIME_OPTIONS: RuntimeOptions = {
@@ -179,8 +175,8 @@ export interface PlaybackCursor {
 
 /** 播放状态快照（Guest → Bridge → Host，约 10Hz） */
 export interface PlaybackState {
-  /** 'idle' | 'arming'（等待循环边界对齐） | 'playing' | 'recording' | 'mix' */
-  mode: 'idle' | 'arming' | 'playing' | 'recording' | 'mix';
+  /** 'idle' | 'arming'（等待循环边界对齐） | 'playing' */
+  mode: 'idle' | 'arming' | 'playing';
   playing: boolean;
   bar: number;
   totalBars: number;
@@ -190,7 +186,6 @@ export interface PlaybackState {
   beat: number;
   firedCues: number;
   lateCues: number;
-  recording: boolean;
   slots: StageSnapshot;
   /** 游戏内是否真的有循环在跑 */
   gamePlaying: boolean;
@@ -199,7 +194,7 @@ export interface PlaybackState {
   /** v2 片段演奏的播放头；旧乐谱播放时不存在 */
   cursor?: PlaybackCursor;
   /** 本次运行的类型（v2 播放路径用） */
-  compositionMode?: 'once' | 'loop' | 'arrange' | 'record';
+  compositionMode?: 'once' | 'loop' | 'arrange';
 }
 
 export interface FiredCue {

@@ -12,8 +12,7 @@
  *   3. 整曲回放：所有指令一次且仅一次、迟到 < 30ms、换装提前量 ≈ 1 拍、
  *      同一拍多角色静音完全同步、连续小节起点间隔 4.000s（无累积漂移）
  *   4. 指定小节跳转试听：快照状态 100% 还原
- *   5. 一键自动出带：REC 在首小节起点开始、末小节结束停止、时长正确
- *   6. 热注入与刷新恢复
+ *   5. 热注入与刷新恢复
  */
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -202,24 +201,6 @@ function compositionV2() {
   a2.slots[1].iconId = 2;
 
   return { ...project, clips: [a, b, a2] };
-}
-
-/** 只保留一张卡片：录制验收用（1 轮 × 4s） */
-function compositionV2Single() {
-  const project = compositionV2();
-  return { ...project, clips: [project.clips[0]] };
-}
-
-function mixProject() {
-  const events = [
-    { bar: 1, beat: 1, slotIndex: 0, action: 'EQUIP', iconId: 0 },
-    { bar: 1, beat: 1, slotIndex: 1, action: 'EQUIP', iconId: 3 },
-    { bar: 2, beat: 1, slotIndex: 2, action: 'EQUIP', iconId: 11 },
-    { bar: 3, beat: 1, slotIndex: 0, action: 'MUTE' },
-    { bar: 3, beat: 5, slotIndex: 0, action: 'UNMUTE' },
-    { bar: 4, beat: 1, slotIndex: 3, action: 'EQUIP', iconId: 15 },
-  ];
-  return projectFromEvents(events, 4);
 }
 
 async function main() {
@@ -435,29 +416,8 @@ async function main() {
     host.send({ type: 'transport:stop' });
     await sleep(400);
 
-    // ------------------------------------------------------ 5. 自动出带
-    section('5. 一键自动出带（Auto-Mix）');
-    const mix = mixProject();
-    host.events.length = 0;
-    const mixStartedAt = Date.now();
-    host.send({ type: 'mix:start', project: mix, startBar: 1 });
-    const recording = await waitFor(async () => {
-      const detail = await simDetail();
-      return detail.record ? detail : null;
-    }, { timeout: 20000, label: 'REC 开始' });
-    check('REC 在首小节起点被按下', recording.record === true);
-    const mixDone = await waitFor(async () => {
-      const detail = await simDetail();
-      return !detail.record && detail.lastMix ? detail : null;
-    }, { timeout: 45000, label: '录制停止' });
-    check('末小节结束后自动停止录制并弹出保存', mixDone.lastMix !== null);
-    near('录制时长 ≈ 4 小节 × 4s', mixDone.lastMix.duration, 16, 1.2);
-    const mixMessage = host.events.find((m) => m.type === 'mix' && m.phase === 'done');
-    check('Host 收到自动出带完成事件', Boolean(mixMessage));
-    console.log(`  \x1b[90m自动出带全程耗时 ${((Date.now() - mixStartedAt) / 1000).toFixed(1)}s\x1b[0m`);
-
-    // ------------------------------------------------ 6. 片段编排（v2）
-    section('6. 片段编排（v2）：整曲演奏 / 循环试听 / 整曲录制');
+    // ------------------------------------------------ 5. 片段编排（v2）
+    section('5. 片段编排（v2）：整曲演奏 / 循环试听');
     const v2 = compositionV2();
     const v2Plan = compileComposition(v2);
     // 第 1 轮 u=0 的换装走「舞台预热」，不会作为 cue 下发
@@ -531,24 +491,8 @@ async function main() {
     }, { timeout: 6000, label: '循环试听停止' });
     check('停止后回到 idle，播放头不再上报', stopped.mode === 'idle' && !stopped.cursor);
 
-    // ---- 整曲录制：同一份快照与计划 ----
-    host.events.length = 0;
-    host.send({ type: 'composition:play', runId: 'run-record', composition: compositionV2Single(), mode: 'record' });
-    const v2RecOn = await waitFor(async () => {
-      const detail = await simDetail();
-      return detail.record ? detail : null;
-    }, { timeout: 20000, label: 'v2 REC 开始' });
-    check('v2 录制在循环起点被按下', v2RecOn.record === true);
-    const v2RecDone = await waitFor(async () => {
-      const detail = await simDetail();
-      return !detail.record && detail.lastMix ? detail : null;
-    }, { timeout: 30000, label: 'v2 录制停止' });
-    near('v2 录制时长 ≈ 1 轮 × 4s', v2RecDone.lastMix.duration, 4, 1.2);
-    const v2MixMessage = host.events.find((m) => m.type === 'mix' && m.phase === 'done');
-    check('Host 收到「录制已停止，请在游戏中保存」', Boolean(v2MixMessage));
-
-    // --------------------------------------------------- 7. 热注入 / 恢复
-    section('7. 热注入与页面刷新恢复');
+    // --------------------------------------------------- 6. 热注入 / 恢复
+    section('6. 热注入与页面刷新恢复');
     const beforeReload = (await health()).guest;
     await evalPage('location.reload()');
     const afterReload = await waitFor(async () => {
