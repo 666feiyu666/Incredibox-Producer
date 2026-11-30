@@ -337,6 +337,8 @@ export function migrateLegacyProject(raw: unknown): MigrationReport {
 
     clip.slots = clip.slots.map((slot) => ({
       slotIndex: slot.slotIndex,
+      // 旧谱是「绝对快照」语义：没登台的槽位就是撤下，迁移后不能变成「沿用」
+      mode: state[slot.slotIndex]!.iconId === null ? 'clear' : 'set',
       iconId: state[slot.slotIndex]!.iconId,
       muteRanges: muteRanges[slot.slotIndex] ?? [],
     }));

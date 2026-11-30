@@ -28,8 +28,11 @@ function clipWith(
 ): CycleClip {
   const clip = emptyClip(options.name ?? '片段', options.id ?? 'clip-a');
   clip.repeat = options.repeat ?? 1;
+  // 夹具沿用「绝对快照」语义：没点名的槽位一律撤下（要测「沿用」时显式设置 mode）
+  for (const slot of clip.slots) slot.mode = 'clear';
   for (const [slotIndex, iconId] of icons) {
     const slot = clip.slots.find((s) => s.slotIndex === slotIndex)!;
+    slot.mode = 'set';
     slot.iconId = iconId;
   }
   for (const [slotIndex, ranges] of Object.entries(options.mutes ?? {})) {
@@ -190,10 +193,17 @@ describe('校验（不修正，只报告）', () => {
     expect(codes(validateComposition(project))).toContain('focus-overlap');
   });
 
-  it('空槽位带静音区间是 error', () => {
+  it('「撤下」的槽位带静音区间是 error', () => {
     const clip = emptyClip('空', 'clip-empty');
+    clip.slots[2]!.mode = 'clear';
     clip.slots[2]!.muteRanges = [{ start: 0, end: 100 }];
     expect(codes(validateComposition(composition([clip])))).toContain('mute-on-empty');
+  });
+
+  it('「沿用」的槽位可以带静音区间', () => {
+    const clip = emptyClip('沿用', 'clip-hold');
+    clip.slots[2]!.muteRanges = [{ start: 0, end: 100 }];
+    expect(codes(validateComposition(composition([clip])))).not.toContain('mute-on-empty');
   });
 
   it('repeat 越界与总轮数超限是 error', () => {

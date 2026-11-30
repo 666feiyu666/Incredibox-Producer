@@ -27,9 +27,19 @@ export interface CycleRange {
   end: number;
 }
 
+/** 槽位的取值方式：沿用上一轮 / 指定音色 / 撤下 */
+export type CycleSlotMode = 'hold' | 'set' | 'clear';
+
 export interface CycleSlot {
   /** 唯一的 0..6 */
   slotIndex: number;
+  /**
+   * 'hold'  = 沿用上一轮该槽位的音色（没有任何上一轮时为空）
+   * 'set'   = 使用 iconId
+   * 'clear' = 该轮该槽位为空（显式撤下）
+   */
+  mode: CycleSlotMode;
+  /** 仅 mode === 'set' 时有效 */
   iconId: number | null;
   muteRanges: CycleRange[];
 }
@@ -107,8 +117,11 @@ export function newClipId(): string {
   return `clip${Date.now().toString(36)}${clipSeq.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/**
+ * 新建槽位默认「沿用上一轮」：没有撤换就继续沿用，符合「只描述变化」的直觉。
+ */
 export function emptySlot(slotIndex: number): CycleSlot {
-  return { slotIndex, iconId: null, muteRanges: [] };
+  return { slotIndex, mode: 'hold', iconId: null, muteRanges: [] };
 }
 
 export function emptyClip(name = '新片段', id = newClipId()): CycleClip {
@@ -135,6 +148,7 @@ export function emptyComposition(overrides: Partial<CycleComposition> = {}): Cyc
 export function cloneSlot(slot: CycleSlot): CycleSlot {
   return {
     slotIndex: slot.slotIndex,
+    mode: slot.mode,
     iconId: slot.iconId,
     muteRanges: slot.muteRanges.map((r) => ({ start: r.start, end: r.end })),
   };
@@ -173,17 +187,13 @@ export function slotOf(clip: CycleClip, slotIndex: number): CycleSlot | null {
   return clip.slots.find((slot) => slot.slotIndex === slotIndex) ?? null;
 }
 
-/** 空位无 muteRanges —— 核心不变量之一 */
-export function slotHasIcon(clip: CycleClip, slotIndex: number): boolean {
-  return (slotOf(clip, slotIndex)?.iconId ?? null) !== null;
-}
-
-export function usedIconIds(clip: CycleClip): Array<{ slotIndex: number; iconId: number }> {
-  const out: Array<{ slotIndex: number; iconId: number }> = [];
-  for (const slot of clip.slots) {
-    if (slot.iconId !== null) out.push({ slotIndex: slot.slotIndex, iconId: slot.iconId });
-  }
-  return out;
+/**
+ * 静态可知「这一轮该槽位一定没有音色」：只有 `clear` 能确定；
+ * `hold` 是否有音色取决于上一轮，`set` 看 iconId。UI 提示用。
+ */
+export function slotIsSilentByConfig(clip: CycleClip, slotIndex: number): boolean {
+  const slot = slotOf(clip, slotIndex);
+  return !slot || slot.mode === 'clear';
 }
 
 // ---------------------------------------------------------------------------
@@ -338,13 +348,38 @@ export function focusAt(clip: CycleClip, unit: number): number | null {
 
 /**
  * `audible(s,u) = hasIcon(s) && !muted(s,u) && (focus(u) == null || focus(u) == s)`
+ *
+ * 三态槽位下 `hasIcon` 依赖「上一轮末态」：`hold` 沿用它，`set` 用配置值，`clear` 恒为空。
  */
-export function audibleAt(clip: CycleClip, slotIndex: number, unit: number): boolean {
+export function audibleAt(clip: CycleClip, slotIndex: number, unit: number, base?: SlotIconBase): boolean {
   const slot = slotOf(clip, slotIndex);
-  if (!slot || slot.iconId === null) return false;
+  if (!slot || resolveSlotIcon(slot, base) === null) return false;
   if (mutedAt(slot, unit)) return false;
   const focus = focusAt(clip, unit);
   return focus === null || focus === slotIndex;
+}
+
+/** 上一轮末态的音色表（索引即槽位号）；undefined = 没有上一轮，视为空舞台 */
+export type SlotIconBase = ReadonlyArray<number | null>;
+
+/** 槽位在这一轮实际使用的音色：'hold' 沿用基准，'set' 用配置值，'clear' 恒为空 */
+export function resolveSlotIcon(slot: CycleSlot, base?: SlotIconBase): number | null {
+  if (slot.mode === 'set') return slot.iconId;
+  if (slot.mode === 'hold') return base?.[slot.slotIndex] ?? null;
+  return null;
+}
+
+/**
+ * 整张卡片解析后的七槽音色，可直接作为下一张卡片的 `base`。
+ * 继承链只跟 `mode` 有关，与循环内位置无关。
+ */
+export function resolveClipIcons(clip: CycleClip, base?: SlotIconBase): Array<number | null> {
+  const out: Array<number | null> = [];
+  for (let slotIndex = 0; slotIndex < SLOT_COUNT; slotIndex += 1) {
+    const slot = slotOf(clip, slotIndex);
+    out.push(slot ? resolveSlotIcon(slot, base) : null);
+  }
+  return out;
 }
 
 function sortedSlots(clip: CycleClip): CycleSlot[] {
@@ -352,18 +387,18 @@ function sortedSlots(clip: CycleClip): CycleSlot[] {
 }
 
 /** 某一位置七个槽位的完整期望状态（音色配置 + 可听掩码） */
-export function evaluateClipAt(clip: CycleClip, unit: number): DesiredStage {
+export function evaluateClipAt(clip: CycleClip, unit: number, base?: SlotIconBase): DesiredStage {
   const focusSlotIndex = focusAt(clip, unit);
   const slots: DesiredSlotState[] = [];
   for (let slotIndex = 0; slotIndex < SLOT_COUNT; slotIndex += 1) {
     const slot = slotOf(clip, slotIndex);
-    const iconId = slot?.iconId ?? null;
+    const iconId = slot ? resolveSlotIcon(slot, base) : null;
     const audible =
       iconId !== null && !(slot ? mutedAt(slot, unit) : false) && (focusSlotIndex === null || focusSlotIndex === slotIndex);
     slots.push({
       slotIndex,
       iconId,
-      muted: iconId !== null ? !audible : false,
+      muted: iconId !== null && !audible ? true : false,
       audible,
     });
   }
@@ -390,16 +425,21 @@ export function clipBoundaries(clip: CycleClip): number[] {
 }
 
 /** 从循环末尾往前，某槽位连续「听不见」的单位数（转场安全窗口判断用） */
-export function silentTailUnits(clip: CycleClip, slotIndex: number, fromUnit = CYCLE_UNITS): number {
+export function silentTailUnits(
+  clip: CycleClip,
+  slotIndex: number,
+  base?: SlotIconBase,
+  fromUnit = CYCLE_UNITS,
+): number {
   let unit = fromUnit;
-  while (unit > 0 && !audibleAt(clip, slotIndex, unit - 1)) unit -= 1;
+  while (unit > 0 && !audibleAt(clip, slotIndex, unit - 1, base)) unit -= 1;
   return fromUnit - unit;
 }
 
 /** 从循环起点往后，某槽位连续「听得见」的单位数 */
-export function silentHeadUnits(clip: CycleClip, slotIndex: number): number {
+export function silentHeadUnits(clip: CycleClip, slotIndex: number, base?: SlotIconBase): number {
   let unit = 0;
-  while (unit < CYCLE_UNITS && !audibleAt(clip, slotIndex, unit)) unit += 1;
+  while (unit < CYCLE_UNITS && !audibleAt(clip, slotIndex, unit, base)) unit += 1;
   return unit;
 }
 
@@ -545,14 +585,25 @@ export function validateClip(clip: CycleClip): ValidationIssue[] {
     }
     seen.add(slot.slotIndex);
 
+    const mode = slot.mode;
     const iconId = slot.iconId;
-    if (iconId !== null) {
-      if (!Number.isInteger(iconId) || iconId < 0 || iconId >= ICON_COUNT) {
+    if (mode !== 'hold' && mode !== 'set' && mode !== 'clear') {
+      issues.push(
+        issue('error', 'slot-mode', `槽位 ${slot.slotIndex} 的取值方式 ${String(mode)} 非法`, at({ slotIndex: slot.slotIndex })),
+      );
+      continue;
+    }
+    if (mode === 'set') {
+      if (iconId === null) {
+        issues.push(
+          issue('error', 'slot-icon-missing', `槽位 ${slot.slotIndex} 指定了音色但没有 iconId`, at({ slotIndex: slot.slotIndex })),
+        );
+      } else if (!Number.isInteger(iconId) || iconId < 0 || iconId >= ICON_COUNT) {
         issues.push(
           issue('error', 'icon-range', `槽位 ${slot.slotIndex} 的音色编号 ${String(iconId)} 越界`, at({ slotIndex: slot.slotIndex })),
         );
       } else if (icons.has(iconId)) {
-        // MVP 限制：同一个 iconId 同时只能配置到一个槽位
+        // MVP 限制：同一个 iconId 同时只能配置到一个槽位（仅对静态可判的 set 成立）
         issues.push(
           issue(
             'error',
@@ -564,13 +615,22 @@ export function validateClip(clip: CycleClip): ValidationIssue[] {
       } else {
         icons.set(iconId, slot.slotIndex);
       }
+    } else if (iconId !== null) {
+      issues.push(
+        issue(
+          'error',
+          'slot-icon-ignored',
+          `槽位 ${slot.slotIndex} 是「${mode === 'hold' ? '沿用' : '撤下'}」，不应带 iconId`,
+          at({ slotIndex: slot.slotIndex }),
+        ),
+      );
     }
 
     if (!Array.isArray(slot.muteRanges)) {
       issues.push(issue('error', 'mute-ranges-missing', `槽位 ${slot.slotIndex} 缺少 muteRanges`, at({ slotIndex: slot.slotIndex })));
-    } else if (iconId === null && slot.muteRanges.length > 0) {
+    } else if (mode === 'clear' && slot.muteRanges.length > 0) {
       issues.push(
-        issue('error', 'mute-on-empty', `空槽位 ${slot.slotIndex} 不能带静音区间`, at({ slotIndex: slot.slotIndex })),
+        issue('error', 'mute-on-empty', `槽位 ${slot.slotIndex} 是「撤下」，不能带静音区间`, at({ slotIndex: slot.slotIndex })),
       );
     } else {
       let previousEnd = -1;
@@ -614,7 +674,7 @@ export function validateClip(clip: CycleClip): ValidationIssue[] {
       continue;
     }
     const target = slotOf(clip, range.slotIndex);
-    if (!target || target.iconId === null) {
+    if (!target || target.mode === 'clear') {
       issues.push(
         issue(
           'error',
@@ -671,6 +731,7 @@ export function normalizeClip(clip: CycleClip): CycleClip {
     repeat: clip.repeat,
     slots: sortedSlots(clip).map((slot) => ({
       slotIndex: slot.slotIndex,
+      mode: slot.mode,
       iconId: slot.iconId,
       muteRanges: normalizeRanges(slot.muteRanges),
     })),

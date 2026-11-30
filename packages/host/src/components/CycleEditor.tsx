@@ -11,6 +11,7 @@ import {
   slotOf,
   type CycleClip,
   type CycleRange,
+  type CycleSlotMode,
   type FocusRange,
   type ValidationIssue,
 } from '@ic/shared';
@@ -38,7 +39,8 @@ export interface CycleEditorProps {
   tool: EditorTool;
   onTool: (tool: EditorTool) => void;
   onToggleSnap: () => void;
-  onSetIcon: (slotIndex: number, iconId: number | null) => void;
+  /** 槽位三态：沿用上一轮 / 指定音色 / 撤下 */
+  onSetSlotMode: (slotIndex: number, mode: CycleSlotMode, iconId?: number | null) => void;
   onSetMutes: (slotIndex: number, ranges: CycleRange[]) => void;
   onSetFocus: (ranges: FocusRange[]) => void;
   issues: ValidationIssue[];
@@ -57,7 +59,7 @@ export function CycleEditor({
   tool,
   onTool,
   onToggleSnap,
-  onSetIcon,
+  onSetSlotMode,
   onSetMutes,
   onSetFocus,
   issues,
@@ -117,9 +119,9 @@ export function CycleEditor({
     }
     if (drag.target === 'mute') {
       const slot = slotOf(clip, drag.slotIndex);
-      if (!slot || slot.iconId === null) {
+      if (!slot || slot.mode === 'clear') {
         setDrag(null);
-        setHint('空槽位不能添加静音区间，请先选择音色');
+        setHint('「撤下」的槽位不能加静音区间，请先选择音色或设为沿用');
         return;
       }
       const kept = slot.muteRanges.filter((_, i) => i !== drag.index);
@@ -235,8 +237,9 @@ export function CycleEditor({
     }
     if (target === 'focus') {
       setSelectedSlot(slotIndex);
-      if ((slotOf(clip, slotIndex)?.iconId ?? null) === null) {
-        setHint('突出需要先给该槽位选择音色');
+      const slot = slotOf(clip, slotIndex);
+      if (!slot || slot.mode === 'clear') {
+        setHint('突出需要先给该槽位选择音色（或设为沿用）');
         return;
       }
     }
@@ -362,17 +365,23 @@ export function CycleEditor({
                 </button>
                 <span
                   className="h-3 w-1.5 shrink-0 rounded-sm"
-                  style={{ background: iconId === null ? '#1e293b' : iconMeta(iconId)?.color }}
+                  style={{
+                    background:
+                      slot?.mode === 'hold' ? '#0ea5e9' : iconId === null ? '#1e293b' : iconMeta(iconId)?.color,
+                  }}
                 />
                 <Select
                   className="w-[150px] px-1 py-0.5 text-[10.5px]"
-                  value={iconId === null ? '' : String(iconId)}
+                  value={slot?.mode === 'set' && iconId !== null ? String(iconId) : slot?.mode === 'hold' ? '__hold' : ''}
                   onChange={(event) => {
                     const value = event.target.value;
-                    onSetIcon(slotIndex, value === '' ? null : Number(value));
+                    if (value === '__hold') onSetSlotMode(slotIndex, 'hold');
+                    else if (value === '') onSetSlotMode(slotIndex, 'clear');
+                    else onSetSlotMode(slotIndex, 'set', Number(value));
                   }}
                 >
-                  <option value="">空</option>
+                  <option value="__hold">沿用上一轮</option>
+                  <option value="">撤下</option>
                   {ICONS.map((icon) => (
                     <option key={icon.id} value={icon.id}>
                       {iconDisplayLabel(icon.id)}
@@ -393,12 +402,16 @@ export function CycleEditor({
                 className={cx(
                   'relative flex-1 cursor-crosshair overflow-hidden rounded',
                   LANE_HEIGHT,
-                  iconId === null ? 'bg-slate-950/40' : 'bg-slate-800/60',
+                  slot?.mode === 'clear'
+                    ? 'bg-slate-950/40'
+                    : slot?.mode === 'hold'
+                      ? 'bg-sky-950/40'
+                      : 'bg-slate-800/60',
                 )}
               >
-                {iconId !== null && (
+                {(slot?.mode === 'hold' || iconId !== null) && (
                   <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[9px] text-slate-500">
-                    {iconDisplayLabel(iconId)}
+                    {slot?.mode === 'hold' ? '沿用上一轮' : iconDisplayLabel(iconId)}
                   </div>
                 )}
                 {ranges.map((range, index) => (

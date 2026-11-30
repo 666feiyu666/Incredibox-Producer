@@ -17,10 +17,12 @@ import {
   clipById,
   cloneComposition,
   evaluateClipAt,
+  resolveClipIcons,
   silentTailUnits,
   validateComposition,
   type CycleComposition,
   type DesiredSlotState,
+  type DesiredStage,
   type ValidationIssue,
 } from './cycle-project.ts';
 import type { CompositionProject, CueEvent } from './types.ts';
@@ -56,6 +58,8 @@ export interface CyclePoint {
 
 export interface CyclePlan {
   occurrence: CycleOccurrence;
+  /** 本轮开始前舞台上的音色（继承链的基准；第一轮全为 null） */
+  iconBase: Array<number | null>;
   /** u=0 的完整期望状态（循环起点复位用），以及相对上一轮计划末态的差量 */
   startStage: DesiredSlotState[];
   boundaryChanges: StageChange[];
@@ -88,6 +92,11 @@ export interface ExpandOptions {
   clipId?: string;
   /** 最多展开多少轮（循环试听只要一轮） */
   maxCycles?: number;
+  /**
+   * 单片段试听时，是否先把它前面的片段静默推演一遍，得到正确的「沿用」基准。
+   * 默认开启：这样单独试听听到的内容与整曲演奏一致。
+   */
+  precedingContext?: boolean;
 }
 
 export function expandRepeats(project: CycleComposition, options: ExpandOptions = {}): CycleOccurrence[] {
@@ -186,15 +195,55 @@ export function parseInstructionId(id: string): InstructionSource | null {
 }
 
 /**
+ * 「沿用」解析后同一音色可能落到两个槽位（例如上一轮的 #3 被沿用，而本卡片又把 #3 指到别的槽位）。
+ * 静态校验看不到，只能在求值后按实际舞台检查。
+ */
+function resolvedIconConflicts(stage: DesiredStage, occurrence: CycleOccurrence): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const seen = new Map<number, number>();
+  for (const slot of stage.slots) {
+    if (slot.iconId === null) continue;
+    const first = seen.get(slot.iconId);
+    if (first === undefined) {
+      seen.set(slot.iconId, slot.slotIndex);
+      continue;
+    }
+    issues.push({
+      severity: 'error',
+      code: 'icon-conflict-inherited',
+      message:
+        `第 ${occurrence.cycleIndex + 1} 轮（${occurrence.clipName}）：音色 #${slot.iconId} 同时落在槽位 ` +
+        `${first + 1} 与 ${slot.slotIndex + 1}，可能是「沿用」与指定音色撞车`,
+      clipId: occurrence.clipId,
+      repeatIndex: occurrence.repeatIndex,
+      slotIndex: slot.slotIndex,
+      at: 0,
+    });
+  }
+  return issues;
+}
+
+/**
  * 编译逻辑计划：逐轮收集边界位置，逐点按 §5.2 公式求七槽位最终掩码，再生成差量。
- * 每个循环起点都编译出完整期望状态（`startStage`），差量只是「从上一轮计划末态到这里」的优化，
- * 因此下一轮的可听结果不依赖「上一轮有没有成功解除静音」。
+ *
+ * 槽位是三态的：`hold` 沿用上一轮末态，所以每轮起点都以上一轮「解析后」的音色为基准（继承链）。
+ * 差量仍相对上一轮计划末态计算 —— 那只是派发优化，不参与「应该听到什么」的判定。
  */
 export function compileComposition(project: CycleComposition, options: ExpandOptions = {}): LogicalPlan {
   const issues = validateComposition(project);
   const occurrences = expandRepeats(project, options);
   const cycles: CyclePlan[] = [];
   const instructions: LogicalInstruction[] = [];
+
+  // 单片段试听：先静默推演到目标片段之前，让「沿用」拿到与整曲演奏一致的基准
+  let base: Array<number | null> = Array.from({ length: SLOT_COUNT }, () => null);
+  if (options.clipId !== undefined && options.precedingContext !== false) {
+    for (const clip of project.clips) {
+      if (clip.id === options.clipId) break;
+      const repeatCount = Math.max(1, Math.round(clip.repeat));
+      for (let repeat = 0; repeat < repeatCount; repeat += 1) base = resolveClipIcons(clip, base);
+    }
+  }
 
   let previousEndStage: DesiredSlotState[] = emptyStage();
   for (const occurrence of occurrences) {
@@ -209,7 +258,9 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
       });
       continue;
     }
-    const startStage = evaluateClipAt(clip, 0);
+    const iconBase = base;
+    const startStage = evaluateClipAt(clip, 0, iconBase);
+    issues.push(...resolvedIconConflicts(startStage, occurrence));
     const boundaryChanges = diffStages(previousEndStage, startStage.slots);
     const points: CyclePoint[] = [
       {
@@ -223,7 +274,7 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
     let cursor = startStage.slots;
     for (const unit of clipBoundaries(clip)) {
       if (unit === 0) continue;
-      const evaluated = evaluateClipAt(clip, unit);
+      const evaluated = evaluateClipAt(clip, unit, iconBase);
       points.push({
         unit,
         stage: evaluated.slots,
@@ -233,8 +284,9 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
       cursor = evaluated.slots;
     }
 
-    cycles.push({ occurrence, startStage: startStage.slots, boundaryChanges, points });
+    cycles.push({ occurrence, iconBase, startStage: startStage.slots, boundaryChanges, points });
     previousEndStage = cursor;
+    base = resolveClipIcons(clip, iconBase);
 
     for (const point of points) {
       for (const change of point.changes) {
@@ -523,7 +575,7 @@ export function planExecution(
         );
         continue;
       }
-      const tailUnits = silentTailUnits(previousClip, slotIndex);
+      const tailUnits = silentTailUnits(previousClip, slotIndex, previousCycle.iconBase);
       if (durationSec === null) {
         check(
           'replace',

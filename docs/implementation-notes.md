@@ -4,6 +4,7 @@
 > 记录日期：本轮开发；对应 design.md 的开发计划 M1 / M2 / M3。
 > **后续变更（本次）**：游戏原生录制能力已整体移除 —— `record:start/stop`、`mix:start/abort` 协议、Guest 的 `Mixer`、适配层的 `toggleRecord` / REC 选择器、Host 的「一键自动出带」与「整曲录制」全部删除，`CompositionPlayMode` 收敛为 `once | loop | arrange`。出带改用 OBS Studio 等外部录制工具。下文涉及录制的条目保留为历史记录。
 > **后续变更（再下一次）**：旧 7×N 网格模式整体移除 —— `LegacyWorkspace` / `Bar` / `Grid` / `Palette` / `useProject`、shared 的 `edits.ts`（网格编辑）与 `REC_RED_LINE_SEC` 删除，Host 收敛为单一入口。v1 领域模型（`CompositionProject` / `compileProject` / `state.ts` / `serialize.ts`）仍是 v2 播放的底层管线，**保留**；旧谱迁移能力也保留，只能从「导入」进入。
+> **后续变更（第三次）**：片段槽位改为**三态**（沿用上一轮 / 指定音色 / 撤下），不再要求每张卡片保存完整舞台。要改的行为：`CycleSlot` 增加 `mode`；`emptySlot` 默认 `hold`；新增 `resolveSlotIcon` / `resolveClipIcons`，`evaluateClipAt`、`audibleAt`、`silentTailUnits`、`silentHeadUnits` 接受基准舞台；`setSlotIcon` 换成 `setSlotMode`；`compileComposition` 维护继承链并新增 `precedingContext`（单卡试听先静默推演前面的卡片）；`planExecution` 的尾窗判断传入基准；序列化的 `mode` 为可选字段，旧作品缺省时按 `iconId === null → clear` 推导；旧谱迁移显式写 `clear/set`，不会变成「沿用」。UI 下拉改为三态、卡片摘要区分「指定 / 沿用」，试听按钮说明会先推演前置卡片。
 
 ## 1. 本轮完成的范围
 
@@ -65,6 +66,7 @@
 
 ## 3. 关键实现决策
 
+0. **槽位三态（第三次变更）**：`hold` / `set` / `clear` 让卡片只描述变化。继承链只与 `mode` 有关、与循环内位置无关，所以解析一次即可复用到整轮；「沿用」与「指定」解析后撞到同一音色属于作者可能没意识到的冲突，静态校验看不到，由 `compileComposition` 在求值后报阻塞错误。单卡试听为保证「试听 = 整曲」，先在编译期静默推演前面的卡片（`precedingContext`），推演不产生指令。
 1. **数据源只保留一份**：v2 作品是唯一可写主数据源；历史 v1 JSON（`ib-composer:project:v1`）不再有专属编辑视图，只能通过「导入」触发一次性迁移。
 2. **逻辑与设备分离**：`compileComposition` 只回答「应该听到什么」，`planExecution` 回答「当前设备能不能做到」，有阻塞项就拒绝正式播放。
 3. **旧管线兼容而非重写**：一个展开循环映射为一个 `bar`、固定 8 拍换算尺度，`u < 1000`；`EQUIP` 仍由旧调度器提前派发。
@@ -78,7 +80,7 @@
 | 命令 | 结果 |
 | --- | --- |
 | `npm run typecheck` | 四个包通过 |
-| `npm test` | 93 项通过 |
+| `npm test` | 104 项通过 |
 | `npm run build` | Guest IIFE + Host 站点构建成功 |
 | `npm run test:e2e` | 全部通过（45 项断言），其中 v2 段落 13 项 |
 | `npm run verify` | 整链通过（typecheck → 单测 → 构建 → e2e） |

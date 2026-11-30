@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  SLOT_COUNT,
   clipSummary,
   iconDisplayLabel,
   totalCycleCount,
@@ -132,7 +133,8 @@ export function Arrangement({
                 </div>
                 <div className="mt-1 space-y-0.5 text-[10px] leading-tight text-slate-500">
                   <div>
-                    角色 {summary.filledSlots.length > 0 ? summary.filledSlots.map((s) => s + 1).join('/') : '全空'}
+                    指定 {summary.setSlots.length > 0 ? summary.setSlots.map((s) => s + 1).join('/') : '—'}
+                    {summary.holdSlots.length > 0 && ` · 沿用 ${summary.holdSlots.length}`}
                   </div>
                   <div>
                     静音 {summary.muteRangeCount} 段 · 突出 {summary.focusRangeCount} 段
@@ -197,13 +199,19 @@ export function Arrangement({
 /** 单张卡片的内容摘要（面板用） */
 export function ClipMetaLine({ clip, durationSec }: { clip: CycleClip; durationSec: number | null }) {
   const summary = clipSummary(clip);
+  const setPart =
+    summary.setSlots.length > 0
+      ? `指定 ${summary.setSlots
+          .map((s) => iconDisplayLabel(clip.slots.find((slot) => slot.slotIndex === s)?.iconId ?? null))
+          .join(' / ')}`
+      : null;
+  const holdPart = summary.holdSlots.length > 0 ? `沿用 ${summary.holdSlots.map((s) => s + 1).join('/')}` : null;
+  const clearPart = summary.clearedSlots.length === SLOT_COUNT ? '全部撤下' : null;
   return (
     <span className="text-[10px] text-slate-500">
       本片段 1 个循环，每次重复均使用以下内容
       {durationSec !== null ? ` · 单循环 ${durationSec.toFixed(2)}s` : ' · 单循环时长未确认（相对标尺）'} ·{' '}
-      {summary.filledSlots.length > 0
-        ? `角色 ${summary.filledSlots.map((s) => iconDisplayLabel(clip.slots[s]?.iconId)).join(' / ')}`
-        : '全空'}
+      {[setPart, holdPart, clearPart].filter(Boolean).join(' · ') || '全空'}
     </span>
   );
 }

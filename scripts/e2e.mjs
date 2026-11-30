@@ -177,6 +177,9 @@ function playbackProject() {
 /**
  * v2 片段作品：A → B → A2（每张 repeat=1）。
  * B 含「第 3 槽位前 2 秒静音 + 第 1 槽位尾部静音 + 4–5s 突出」，用来验证边界复位与突出掩码。
+ *
+ * 三张卡片都是「绝对快照」（未点名的槽位显式撤下），所以 A2 会把 B 引入的第 3 槽位清掉；
+ * 要测「沿用」应该显式把槽位设成 hold。
  */
 function compositionV2() {
   const project = emptyComposition({
@@ -184,21 +187,27 @@ function compositionV2() {
     versionId: 'SIM_Test',
     timing: { referenceDurationSec: 4, source: 'measured', confirmed: true },
   });
-  const a = emptyClip('A', 'e2e-a');
-  a.slots[0].iconId = 0;
-  a.slots[1].iconId = 2;
 
-  const b = emptyClip('B', 'e2e-b');
-  b.slots[0].iconId = 0;
-  b.slots[1].iconId = 2;
-  b.slots[2].iconId = 10;
+  /** 绝对快照：默认全部撤下，再按 [slotIndex, iconId] 逐个指定 */
+  const absoluteClip = (name, id, icons) => {
+    const clip = emptyClip(name, id);
+    for (const slot of clip.slots) slot.mode = 'clear';
+    for (const [slotIndex, iconId] of icons) {
+      const slot = clip.slots[slotIndex];
+      slot.mode = 'set';
+      slot.iconId = iconId;
+    }
+    return clip;
+  };
+
+  const a = absoluteClip('A', 'e2e-a', [[0, 0], [1, 2]]);
+
+  const b = absoluteClip('B', 'e2e-b', [[0, 0], [1, 2], [2, 10]]);
   b.slots[2].muteRanges = [{ start: 0, end: 500 }];
   b.slots[0].muteRanges = [{ start: 750, end: 1000 }];
   b.focusRanges = [{ start: 500, end: 625, slotIndex: 2 }];
 
-  const a2 = emptyClip('A2', 'e2e-a2');
-  a2.slots[0].iconId = 0;
-  a2.slots[1].iconId = 2;
+  const a2 = absoluteClip('A2', 'e2e-a2', [[0, 0], [1, 2]]);
 
   return { ...project, clips: [a, b, a2] };
 }

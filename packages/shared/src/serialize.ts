@@ -8,6 +8,7 @@ import {
   type CycleComposition,
   type CycleRange,
   type CycleSlot,
+  type CycleSlotMode,
   type FocusRange,
   type ValidationIssue,
 } from './cycle-project.ts';
@@ -111,6 +112,7 @@ export function serializeComposition(project: CycleComposition): string {
         repeat: clip.repeat,
         slots: clip.slots.map((slot) => ({
           slotIndex: slot.slotIndex,
+          mode: slot.mode,
           iconId: slot.iconId,
           muteRanges: slot.muteRanges.map((range) => ({ start: range.start, end: range.end })),
         })),
@@ -238,6 +240,12 @@ export function parseComposition(raw: unknown): CompositionParseResult {
       if (iconId !== null && typeof iconId !== 'number') {
         return fail('icon-range', `片段 ${rawClip.id} 槽位 ${rawSlot.slotIndex} 的 iconId 必须是数字或 null`);
       }
+      const rawMode = rawSlot.mode;
+      if (rawMode !== undefined && rawMode !== 'hold' && rawMode !== 'set' && rawMode !== 'clear') {
+        return fail('slot-mode', `片段 ${rawClip.id} 槽位 ${rawSlot.slotIndex} 的 mode 非法：${JSON.stringify(rawMode)}`);
+      }
+      // 旧作品没有 mode：按当年的「绝对快照」语义解释 —— iconId 为 null 就是撤下，而不是沿用
+      const mode: CycleSlotMode = rawMode ?? (iconId === null ? 'clear' : 'set');
       if (!Array.isArray(rawSlot.muteRanges)) {
         return fail('mute-ranges-missing', `片段 ${rawClip.id} 槽位 ${rawSlot.slotIndex} 缺少 muteRanges`);
       }
@@ -248,7 +256,7 @@ export function parseComposition(raw: unknown): CompositionParseResult {
         }
         muteRanges.push({ start: rawRange.start, end: rawRange.end });
       }
-      slots.push({ slotIndex: rawSlot.slotIndex, iconId, muteRanges });
+      slots.push({ slotIndex: rawSlot.slotIndex, mode, iconId, muteRanges });
     }
 
     const focusRanges: FocusRange[] = [];

@@ -78,6 +78,9 @@ describe('无冲突旧谱：完整往返', () => {
     expect(first!.slots[1]).toMatchObject({ iconId: 2 });
     expect(second!.slots[0]!.iconId).toBe(0);
     expect(second!.slots[0]!.muteRanges).toEqual([{ start: 0, end: 500 }]);
+    // 旧谱是绝对快照语义：迁移结果里不能出现「沿用」，没登台的槽位必须是「撤下」
+    expect(report.project.clips.every((clip) => clip.slots.every((slot) => slot.mode !== 'hold'))).toBe(true);
+    expect(first!.slots[3]).toMatchObject({ mode: 'clear', iconId: null });
   });
 
   it('参考时长只作为未确认的候选值', () => {

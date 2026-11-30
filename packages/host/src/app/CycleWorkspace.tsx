@@ -18,7 +18,7 @@ import {
   setClipName,
   setClipRepeat,
   setFocusRanges,
-  setSlotIcon,
+  setSlotMode,
   setSlotMuteRanges,
   setTitle,
   setVersionId,
@@ -26,6 +26,7 @@ import {
   type CompositionPlayMode,
   type CycleComposition,
   type CycleRange,
+  type CycleSlotMode,
   type FocusRange,
   type RuntimeOptions,
   type ValidationIssue,
@@ -183,16 +184,16 @@ export function CycleWorkspace({
   );
 
   const setIcon = useCallback(
-    (clipId: string, slotIndex: number, iconId: number | null) => {
-      const result = setSlotIcon(store.project, clipId, slotIndex, iconId);
+    (clipId: string, slotIndex: number, mode: CycleSlotMode, iconId: number | null = null) => {
+      const result = setSlotMode(store.project, clipId, slotIndex, mode, iconId);
       if (!result.accepted) {
         setBanner({ tone: 'rose', text: result.issues[0]?.message ?? '音色被拒绝' });
         return;
       }
       store.update((current) => {
-        const applied = setSlotIcon(current, clipId, slotIndex, iconId);
+        const applied = setSlotMode(current, clipId, slotIndex, mode, iconId);
         return applied.accepted ? applied.composition : current;
-      }, `音色 S${slotIndex + 1}`);
+      }, mode === 'hold' ? `沿用 S${slotIndex + 1}` : mode === 'clear' ? `撤下 S${slotIndex + 1}` : `音色 S${slotIndex + 1}`);
     },
     [store],
   );
@@ -413,10 +414,19 @@ export function CycleWorkspace({
 
       {/* 传输条 */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/50 px-3 py-2">
-        <Button variant="primary" disabled={blockers.length > 0} onClick={() => sendPlay('once')} title={blockers[0] ?? '从循环起点试听一次'}>
+        <Button
+          variant="primary"
+          disabled={blockers.length > 0}
+          onClick={() => sendPlay('once')}
+          title={blockers[0] ?? '从循环起点试听一次（先静默推演前面的卡片，让「沿用」拿到正确基准）'}
+        >
           ▶ 试听一次
         </Button>
-        <Button disabled={blockers.length > 0} onClick={() => sendPlay('loop')} title={blockers[0] ?? '无限重复本片段的一个循环'}>
+        <Button
+          disabled={blockers.length > 0}
+          onClick={() => sendPlay('loop')}
+          title={blockers[0] ?? '无限重复本片段的一个循环（同样会先推演前面的卡片）'}
+        >
           ↻ 循环试听
         </Button>
         <Button
@@ -509,7 +519,7 @@ export function CycleWorkspace({
                 tool={tool}
                 onTool={setTool}
                 onToggleSnap={() => setSnap((v) => !v)}
-                onSetIcon={(slotIndex, iconId) => setIcon(selectedClip.id, slotIndex, iconId)}
+                onSetSlotMode={(slotIndex, mode, iconId) => setIcon(selectedClip.id, slotIndex, mode, iconId)}
                 onSetMutes={(slotIndex, ranges) => updateMutes(selectedClip.id, slotIndex, ranges)}
                 onSetFocus={(ranges) => updateFocus(selectedClip.id, ranges)}
                 issues={validation.filter((issue) => issue.clipId === selectedClip.id)}

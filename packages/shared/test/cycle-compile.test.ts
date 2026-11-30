@@ -28,13 +28,25 @@ function clipWith(
 ): CycleClip {
   const clip = emptyClip(options.name ?? '片段', options.id ?? 'clip-a');
   clip.repeat = options.repeat ?? 1;
+  // 夹具沿用「绝对快照」语义：没点名的槽位一律撤下（要测「沿用」时显式设置 mode）
+  for (const slot of clip.slots) slot.mode = 'clear';
   for (const [slotIndex, iconId] of icons) {
-    clip.slots.find((s) => s.slotIndex === slotIndex)!.iconId = iconId;
+    const slot = clip.slots.find((s) => s.slotIndex === slotIndex)!;
+    slot.mode = 'set';
+    slot.iconId = iconId;
   }
   for (const [slotIndex, ranges] of Object.entries(options.mutes ?? {})) {
     clip.slots.find((s) => s.slotIndex === Number(slotIndex))!.muteRanges = ranges;
   }
   clip.focusRanges = options.focus ?? [];
+  return clip;
+}
+
+/** 把指定槽位改成「沿用上一轮」（夹具默认是「撤下」） */
+function holdSlots(clip: CycleClip, ...slotIndexes: number[]): CycleClip {
+  for (const slotIndex of slotIndexes) {
+    clip.slots.find((s) => s.slotIndex === slotIndex)!.mode = 'hold';
+  }
   return clip;
 }
 
@@ -64,6 +76,8 @@ function acceptanceProject(): CycleComposition {
     focus: [{ start: 500, end: 625, slotIndex: 2 }],
   });
   const c = emptyClip('C', 'c');
+  // C 是「全空片段」：七个槽位显式撤下，否则新建槽位默认「沿用上一轮」
+  for (const slot of c.slots) slot.mode = 'clear';
   return composition([a, b, c]);
 }
 
@@ -206,6 +220,68 @@ describe('来源映射与指令 ID', () => {
     const second = compileComposition(project).instructions.map((i) => i.id);
     expect(second).toEqual(first);
     expect(new Set(first).size).toBe(first.length);
+  });
+});
+
+describe('槽位三态：沿用 / 指定 / 撤下', () => {
+  /** A 舞台是 S0=#0、S1=#2；B 只把 S0 换成 #5，其余槽位在夹具里是「撤下」 */
+  function inheritProject(): CycleComposition {
+    const a = clipWith([[0, 0], [1, 2]], { id: 'a', name: 'A' });
+    const b = clipWith([[0, 5]], { id: 'b', name: 'B' });
+    return composition([a, b]);
+  }
+
+  it('没撤换的槽位沿用上一轮，不产生多余的 clear', () => {
+    const project = inheritProject();
+    holdSlots(project.clips[1]!, 1);
+    const plan = compileComposition(project);
+    const b = plan.cycles[1]!;
+    expect(b.startStage[1]).toMatchObject({ iconId: 2, audible: true, muted: false });
+    expect(changeLabels(b.boundaryChanges)).toEqual(['equip0#5']);
+  });
+
+  it('显式撤下才清空槽位', () => {
+    const plan = compileComposition(inheritProject());
+    const b = plan.cycles[1]!;
+    expect(b.startStage[1]).toMatchObject({ iconId: null, audible: false });
+    expect(changeLabels(b.boundaryChanges)).toContain('clear1');
+  });
+
+  it('单独试听某卡片时先推演前面的卡片，听到的与整曲一致', () => {
+    const project = inheritProject();
+    holdSlots(project.clips[1]!, 1);
+    const trial = compileComposition(project, { clipId: 'b', maxCycles: 1 });
+    expect(trial.cycles).toHaveLength(1);
+    expect(trial.cycles[0]!.occurrence.clipId).toBe('b');
+    expect(trial.cycles[0]!.iconBase[1]).toBe(2);
+    expect(trial.cycles[0]!.startStage[1]).toMatchObject({ iconId: 2, audible: true });
+
+    // 关掉前置推演就退化成「没有上一轮」：用于对比与排障
+    const bare = compileComposition(project, { clipId: 'b', maxCycles: 1, precedingContext: false });
+    expect(bare.cycles[0]!.startStage[1].iconId).toBeNull();
+  });
+
+  it('沿用与指定音色撞车会在编译期报出来', () => {
+    const a = clipWith([[0, 3]], { id: 'a', name: 'A' });
+    const b = holdSlots(clipWith([[2, 3]], { id: 'b', name: 'B' }), 0);
+    const plan = compileComposition(composition([a, b]));
+    expect(plan.issues.some((i) => i.code === 'icon-conflict-inherited')).toBe(true);
+  });
+
+  it('沿用槽位上的静音区间作用于继承来的音色', () => {
+    const a = clipWith([[0, 0], [1, 2]], { id: 'a', name: 'A' });
+    const b = holdSlots(clipWith([], { id: 'b', name: 'B', mutes: { 1: [{ start: 0, end: 500 }] } }), 0, 1);
+    const plan = compileComposition(composition([a, b]));
+    const start = plan.cycles[1]!.startStage[1]!;
+    expect(start).toMatchObject({ iconId: 2, muted: true, audible: false });
+    const boundary = plan.cycles[1]!.points.find((p) => p.unit === 500)!;
+    expect(boundary.stage[1]).toMatchObject({ iconId: 2, muted: false, audible: true });
+  });
+
+  it('第一张卡片全部沿用：没有上一轮，等同于空舞台', () => {
+    const plan = compileComposition(composition([emptyClip('沿用', 'h')]));
+    expect(plan.cycles[0]!.startStage.every((s) => s.iconId === null)).toBe(true);
+    expect(plan.cycles[0]!.boundaryChanges).toEqual([]);
   });
 });
 

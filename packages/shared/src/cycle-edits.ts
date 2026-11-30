@@ -23,10 +23,13 @@ import {
   type CycleClip,
   type CycleComposition,
   type CycleRange,
+  type CycleSlotMode,
   type FocusRange,
+  type SlotIconBase,
   type TimingInfo,
   type ValidationIssue,
 } from './cycle-project.ts';
+import { ICON_COUNT } from './types.ts';
 
 export interface EditOutcome {
   composition: CycleComposition;
@@ -207,21 +210,29 @@ export function setClipRepeat(project: CycleComposition, clipId: string, repeat:
 // ---------------------------------------------------------------------------
 
 /**
- * 槽位音色。清空时同时删除该槽位的静音区间与指向它的突出区间（同一次可撤销事务）；
- * 替换为另一个非空音色时保留时间修饰。
+ * 槽位取值方式（三态）：'hold' 沿用上一轮、'set' 指定音色、'clear' 撤下。
+ *
+ * 撤下时同时删除该槽位的静音区间与指向它的突出区间（同一次可撤销事务）；
+ * 换成「沿用」或另一个指定音色时保留时间修饰（区间作用于解析后的音色）。
  */
-export function setSlotIcon(
+export function setSlotMode(
   project: CycleComposition,
   clipId: string,
   slotIndex: number,
-  iconId: number | null,
+  mode: CycleSlotMode,
+  iconId: number | null = null,
 ): EditOutcome {
   const clip = clipById(project, clipId);
   const slot = clip ? slotOf(clip, slotIndex) : null;
   if (!clip || !slot) return reject(project, 'slot-missing', `槽位 ${slotIndex} 不存在`, { clipId, slotIndex });
 
-  if (iconId !== null) {
-    const conflict = clip.slots.find((other) => other.slotIndex !== slotIndex && other.iconId === iconId);
+  if (mode === 'set') {
+    if (iconId === null || !Number.isInteger(iconId) || iconId < 0 || iconId >= ICON_COUNT) {
+      return reject(project, 'icon-range', `音色编号必须是 0–${ICON_COUNT - 1} 的整数`, { clipId, slotIndex });
+    }
+    const conflict = clip.slots.find(
+      (other) => other.slotIndex !== slotIndex && other.mode === 'set' && other.iconId === iconId,
+    );
     if (conflict) {
       return reject(
         project,
@@ -236,10 +247,11 @@ export function setSlotIcon(
     updateClip(project, clipId, (next) => {
       next.slots = next.slots.map((s) => {
         if (s.slotIndex !== slotIndex) return s;
-        if (iconId === null) return { ...s, iconId: null, muteRanges: [] };
-        return { ...s, iconId };
+        if (mode === 'set') return { ...s, mode, iconId };
+        if (mode === 'hold') return { ...s, mode, iconId: null };
+        return { ...s, mode: 'clear', iconId: null, muteRanges: [] };
       });
-      if (iconId === null) {
+      if (mode === 'clear') {
         next.focusRanges = next.focusRanges.filter((range) => range.slotIndex !== slotIndex);
       }
       return next;
@@ -263,8 +275,8 @@ export function setSlotMuteRanges(
   if (invalid.length > 0) {
     return reject(project, 'range-bounds', '静音区间必须满足 0 ≤ start < end ≤ 1000', { clipId, slotIndex });
   }
-  if (slot.iconId === null && normalized.length > 0) {
-    return reject(project, 'mute-on-empty', '空槽位不能添加静音区间，请先选择音色', { clipId, slotIndex });
+  if (slot.mode === 'clear' && normalized.length > 0) {
+    return reject(project, 'mute-on-empty', '「撤下」的槽位不能添加静音区间，请先选择音色或设为沿用', { clipId, slotIndex });
   }
 
   return ok(
@@ -285,8 +297,8 @@ export function addMuteRange(
   const clip = clipById(project, clipId);
   const slot = clip ? slotOf(clip, slotIndex) : null;
   if (!clip || !slot) return reject(project, 'slot-missing', `槽位 ${slotIndex} 不存在`, { clipId, slotIndex });
-  if (slot.iconId === null) {
-    return reject(project, 'mute-on-empty', '空槽位不能添加静音区间，请先选择音色', { clipId, slotIndex });
+  if (slot.mode === 'clear') {
+    return reject(project, 'mute-on-empty', '「撤下」的槽位不能添加静音区间，请先选择音色或设为沿用', { clipId, slotIndex });
   }
   const clamped = clampRangeToCycle(range);
   if (!clamped) return reject(project, 'range-too-short', '区间过短：拖动至少要跨过一个吸附格', { clipId, slotIndex });
@@ -324,8 +336,8 @@ export function setFocusRanges(
       });
     }
     const target = slotOf(clip, range.slotIndex);
-    if (!target || target.iconId === null) {
-      return reject(project, 'focus-target-empty', `突出不能指向空槽位 ${range.slotIndex + 1}`, {
+    if (!target || target.mode === 'clear') {
+      return reject(project, 'focus-target-empty', `突出不能指向「撤下」的槽位 ${range.slotIndex + 1}`, {
         clipId,
         slotIndex: range.slotIndex,
       });
@@ -381,30 +393,38 @@ export function muteWholeCycle(project: CycleComposition, clipId: string, slotIn
   return setSlotMuteRanges(project, clipId, slotIndex, [{ start: 0, end: CYCLE_UNITS }]);
 }
 
-/** 片段内的可听时长（单位），用于 UI 摘要 */
-export function audibleUnits(clip: CycleClip, slotIndex: number): number {
+/** 片段内的可听时长（单位），用于 UI 摘要；`hold` 槽位需要上一轮末态才能算 */
+export function audibleUnits(clip: CycleClip, slotIndex: number, base?: SlotIconBase): number {
   let count = 0;
   for (let unit = 0; unit < CYCLE_UNITS; unit += 1) {
-    if (audibleAt(clip, slotIndex, unit)) count += 1;
+    if (audibleAt(clip, slotIndex, unit, base)) count += 1;
   }
   return count;
 }
 
-/** 片段摘要：填充了几个槽位、有几个静音/突出区间 */
+/** 片段摘要：按三态统计槽位，以及静音/突出区间数量 */
 export function clipSummary(clip: CycleClip): {
-  filledSlots: number[];
+  /** 指定了具体音色的槽位 */
+  setSlots: number[];
+  /** 沿用上一轮的槽位 */
+  holdSlots: number[];
+  /** 显式撤下的槽位 */
+  clearedSlots: number[];
   muteRangeCount: number;
   focusRangeCount: number;
 } {
   return {
-    filledSlots: clip.slots.filter((s) => s.iconId !== null).map((s) => s.slotIndex),
+    setSlots: clip.slots.filter((s) => s.mode === 'set').map((s) => s.slotIndex),
+    holdSlots: clip.slots.filter((s) => s.mode === 'hold').map((s) => s.slotIndex),
+    clearedSlots: clip.slots.filter((s) => s.mode === 'clear').map((s) => s.slotIndex),
     muteRangeCount: clip.slots.reduce((n, s) => n + s.muteRanges.length, 0),
     focusRangeCount: clip.focusRanges.length,
   };
 }
 
-/** 供 UI 预检：是否允许把区间加到该槽位 */
+/** 供 UI 预检：是否允许把区间加到该槽位（只有「撤下」不允许） */
 export function canAddMute(project: CycleComposition, clipId: string, slotIndex: number): boolean {
   const clip = clipById(project, clipId);
-  return Boolean(clip && slotOf(clip, slotIndex)?.iconId !== null);
+  const slot = clip ? slotOf(clip, slotIndex) : null;
+  return Boolean(slot && slot.mode !== 'clear');
 }
