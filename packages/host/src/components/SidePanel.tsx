@@ -1,16 +1,9 @@
-import { useMemo } from 'react';
 import {
-  CHOP_PRESETS,
-  iconName,
-  type ChopPresetId,
-  type CompositionProject,
-  type GridView,
   type LogEntry,
   type ProbeReport,
   type RuntimeOptions,
   type GuestInfo,
 } from '@ic/shared';
-import type { Selection } from './Grid.tsx';
 import { Badge, Button, Field, NumberInput, Panel, Select, TextInput, cx } from './ui.tsx';
 
 export type SideTab = 'inspect' | 'settings' | 'log' | 'probe';
@@ -50,134 +43,6 @@ export function SidePanel({
       </div>
       <div className="min-h-0 flex-1">{children}</div>
     </div>
-  );
-}
-
-export function Inspector({
-  grid,
-  selection,
-  project,
-  clipBars,
-  onChop,
-  onMuteSelection,
-  onClearSelection,
-  onCopy,
-  onPaste,
-  onClearCells,
-}: {
-  grid: GridView;
-  selection: Selection | null;
-  project: CompositionProject;
-  clipBars: number | null;
-  onChop: (preset: ChopPresetId) => void;
-  onMuteSelection: (muted: boolean) => void;
-  onClearSelection: () => void;
-  onCopy: () => void;
-  onPaste: () => void;
-  onClearCells: () => void;
-}) {
-  const cells = useMemo(() => {
-    if (!selection) return [];
-    const out: GridView['rows'][number] = [];
-    for (const slot of selection.slots) {
-      const row = grid.rows[slot];
-      if (!row) continue;
-      for (let bar = selection.fromBar; bar <= selection.toBar; bar += 1) {
-        const cell = row[bar - 1];
-        if (cell) out.push(cell);
-      }
-    }
-    return out;
-  }, [grid, selection]);
-
-  const events = useMemo(() => {
-    if (!selection) return [];
-    return project.events
-      .filter(
-        (e) =>
-          e.bar >= selection.fromBar &&
-          e.bar <= selection.toBar &&
-          selection.slots.includes(e.slotIndex),
-      )
-      .slice(0, 40);
-  }, [project.events, selection]);
-
-  return (
-    <Panel
-      title="选区检视"
-      bodyClassName="overflow-auto p-3"
-      actions={
-        <span className="text-[10px] text-slate-500">
-          {selection ? `第 ${selection.fromBar}–${selection.toBar} 小节 · ${selection.slots.length} 槽` : '未选中'}
-        </span>
-      }
-    >
-      <div className="space-y-3">
-        <div>
-          <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-slate-600">拍内切分</div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {CHOP_PRESETS.map((preset) => (
-              <Button key={preset.id} onClick={() => onChop(preset.id)} disabled={!selection} title={preset.hint}>
-                {preset.label}
-              </Button>
-            ))}
-          </div>
-          <p className="mt-1 text-[10px] leading-relaxed text-slate-600">
-            切分写入 beat &gt; 1 的 MUTE/UNMUTE 事件，用于拍内切分与骤停；对选区内所有格子生效。
-          </p>
-        </div>
-
-        <div className="grid grid-cols-2 gap-1.5">
-          <Button onClick={() => onMuteSelection(true)} disabled={!selection}>静音选区</Button>
-          <Button onClick={() => onMuteSelection(false)} disabled={!selection}>解除静音</Button>
-          <Button onClick={onCopy} disabled={!selection}>复制片段</Button>
-          <Button onClick={onPaste} disabled={clipBars === null}>粘贴片段{clipBars ? `（${clipBars}）` : ''}</Button>
-          <Button onClick={onClearCells} disabled={!selection}>清空选中格</Button>
-          <Button onClick={onClearSelection} disabled={!selection}>取消选择</Button>
-        </div>
-
-        <div>
-          <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.16em] text-slate-600">
-            <span>选区格子</span>
-            <span>{cells.length} 格</span>
-          </div>
-          <div className="max-h-40 space-y-1 overflow-auto">
-            {cells.slice(0, 60).map((cell) => (
-              <div
-                key={`${cell.slotIndex}-${cell.bar}`}
-                className="flex items-center justify-between rounded border border-slate-800 bg-slate-950/50 px-2 py-1 text-[10.5px]"
-              >
-                <span className="text-slate-500">S{cell.slotIndex} · Bar {cell.bar}</span>
-                <span className="flex items-center gap-1">
-                  <span className="text-slate-300">{iconName(cell.iconId)}</span>
-                  {cell.muted && <Badge tone="rose">muted</Badge>}
-                  {cell.chops.length > 0 && <Badge tone="amber">{cell.chops.length} 切分</Badge>}
-                </span>
-              </div>
-            ))}
-            {cells.length === 0 && <div className="text-[10.5px] text-slate-600">在网格上点选格子</div>}
-          </div>
-        </div>
-
-        <div>
-          <div className="mb-1.5 text-[10px] uppercase tracking-[0.16em] text-slate-600">选区事件</div>
-          <div className="max-h-44 space-y-0.5 overflow-auto font-mono text-[10px] text-slate-500">
-            {events.map((event) => (
-              <div key={event.id} className="flex justify-between">
-                <span>
-                  Bar {event.bar} · Beat {event.beat} · S{event.slotIndex}
-                </span>
-                <span className={event.action === 'EQUIP' ? 'text-cyan-400' : event.action === 'MUTE' ? 'text-rose-400' : 'text-slate-400'}>
-                  {event.action}
-                  {event.iconId !== undefined ? ` #${event.iconId}` : ''}
-                </span>
-              </div>
-            ))}
-            {events.length === 0 && <div className="text-slate-600">无事件</div>}
-          </div>
-        </div>
-      </div>
-    </Panel>
   );
 }
 

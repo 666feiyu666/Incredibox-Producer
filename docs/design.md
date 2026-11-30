@@ -48,7 +48,7 @@
 | 本地保存、导入导出、历史记录框架 | 带 schemaVersion 的作品格式、独立复制与事务式撤销 |
 | 模拟器、单元测试、端到端测试框架 | 覆盖新交互语义以及 DOM 输入延迟；模拟器结果与真机结果分别报告 |
 
-旧 `copyRange` 只截取事件，不能代表复制一个持续发声的片段；旧 `setCellChops` 可将静音延续到后续格。新编辑器不得以这些行为作为片段语义。不要先重写全部旧网格：优先实现新领域函数，让旧编辑入口逐步退场。
+旧 `copyRange` 只截取事件，不能代表复制一个持续发声的片段；旧 `setCellChops` 可将静音延续到后续格。新编辑器不得以这些行为作为片段语义。旧网格编辑入口已按本规格退场（`edits.ts` 与旧网格视图均已删除），片段语义只由 `cycle-edits.ts` / `cycle-compile.ts` 定义。
 
 ## 3. MVP 范围
 
@@ -364,15 +364,15 @@ Guest 上报 `scheduled/submitted/completed/observed` 等可区分状态；“�
 | `packages/shared/src/cycle-compile.ts`（建议新增） | 展开循环、边界状态、逻辑计划及来源映射 |
 | `packages/shared/src/serialize.ts` / `migration.ts`（后者建议新增） | v1/v2 识别、严格校验、迁移报告、稳定序列化 |
 | `packages/shared/src/protocol.ts`、`types.ts` | 版本化命令、输入结果、取消及运行状态 |
-| `packages/host/src/app/useProject.ts` | v2 草稿、保存反馈、按手势提交历史、迁移备份 |
+| `packages/host/src/app/useCycleProject.ts` | v2 草稿、保存反馈、按手势提交历史、迁移备份 |
 | `packages/host/src/components/Arrangement.tsx`（建议新增） | 单条卡片序列、排序、重复、选择 |
 | `packages/host/src/components/CycleEditor.tsx`（建议新增） | 七槽位与秒标尺，静音/突出区间和数值编辑 |
-| `packages/host/src/app/App.tsx`、`Bar.tsx`、`Palette.tsx` | 新工作流接线、试听入口、时钟来源、版本正确的音色标识 |
-| `packages/guest/src/transport.ts`、`mixer.ts`、`agent.ts` | 播放快照、片段预览模式、边界复位、停止、运行隔离与录制反馈 |
+| `packages/host/src/app/App.tsx`、`CycleWorkspace.tsx` | 新工作流接线、试听入口、时钟来源、版本正确的音色标识 |
+| `packages/guest/src/transport.ts`、`agent.ts` | 播放快照、片段预览模式、边界复位、停止、运行隔离 |
 | `packages/guest/src/adapter/*`、`packages/bridge/src/cdp.ts` / `server.ts` | 能力声明、状态观测、输入反馈、取消及错误传播 |
-| `sim/`、`packages/*/test`、`scripts/e2e.mjs` | 领域回归、交互测试、延迟/失败注入、整曲与录制验收 |
+| `sim/`、`packages/*/test`、`scripts/e2e.mjs` | 领域回归、交互测试、延迟/失败注入、整曲验收 |
 
-保留现有日志、探测、手动校准入口。旧 Grid 可暂时作为旧格式诊断视图；不能与 v2 片段编辑器同时成为可写的主数据源。不因本规格扩展 README，也不顺便替换框架或添加服务端数据库。
+保留现有日志、探测、手动校准入口。旧 Grid 已按本规格退场：唯一可写入口是 v2 片段编辑器，历史 v1 JSON 只能经「导入」触发一次性迁移。不因本规格扩展 README，也不顺便替换框架或添加服务端数据库。
 
 ## 7. 按依赖排序的开发计划
 
@@ -393,7 +393,7 @@ Guest 上报 `scheduled/submitted/completed/observed` 等可区分状态；“�
 ### M2：实现可独立使用的片段编辑与排列
 
 - **交付：** 一页中可选择排列卡片并编辑其一轮内容；完成七槽位配置、区间编辑、复制排序重复、撤销和保存反馈。
-- **位置：** Host App、useProject、Arrangement、CycleEditor、Palette。
+- **位置：** Host App、useCycleProject、Arrangement、CycleEditor。
 - **通过条件：** 不连接游戏也能完成结构编排和 JSON 往返；交互测试确认选择不修改内容、一次手势一次撤销、复制不联动。
 - **依赖：** M1。没有音频连接时如实显示不可试听，不提供假播放头。
 

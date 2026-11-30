@@ -128,9 +128,6 @@ export function projectDurationSec(project: CompositionProject): number {
   return barDurationSec(project) * project.totalBars;
 }
 
-/** 总时长超过该值即触发「录制上限预警」（design 阶段三：3 分钟红线） */
-export const REC_RED_LINE_SEC = 180;
-
 export function beatsToFraction(beat: number, beatsPerBar: number): number {
   const f = (beat - 1) / beatsPerBar;
   return Math.min(0.999999, Math.max(0, f));

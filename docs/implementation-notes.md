@@ -3,6 +3,7 @@
 > 本文件是实施阶段的交付记录，不是规格。规格仍然在 [design.md](./design.md)，运行说明在 [handbook.md](./handbook.md)。
 > 记录日期：本轮开发；对应 design.md 的开发计划 M1 / M2 / M3。
 > **后续变更（本次）**：游戏原生录制能力已整体移除 —— `record:start/stop`、`mix:start/abort` 协议、Guest 的 `Mixer`、适配层的 `toggleRecord` / REC 选择器、Host 的「一键自动出带」与「整曲录制」全部删除，`CompositionPlayMode` 收敛为 `once | loop | arrange`。出带改用 OBS Studio 等外部录制工具。下文涉及录制的条目保留为历史记录。
+> **后续变更（再下一次）**：旧 7×N 网格模式整体移除 —— `LegacyWorkspace` / `Bar` / `Grid` / `Palette` / `useProject`、shared 的 `edits.ts`（网格编辑）与 `REC_RED_LINE_SEC` 删除，Host 收敛为单一入口。v1 领域模型（`CompositionProject` / `compileProject` / `state.ts` / `serialize.ts`）仍是 v2 播放的底层管线，**保留**；旧谱迁移能力也保留，只能从「导入」进入。
 
 ## 1. 本轮完成的范围
 
@@ -10,7 +11,7 @@
 | --- | --- | --- |
 | M0 真机可执行边界测量 | **未开始** | 需要真实游戏（Steam 版）与前台窗口；本轮只在模拟器上验证 |
 | M1 片段领域模型与迁移 | 完成 | v2 类型、校验、求值、编辑、复制、排序、重复展开、严格序列化、旧谱迁移报告 |
-| M2 片段编辑与排列 UI | 完成 | 默认入口切到片段编排；旧 7×N 网格保留为「旧网格」诊断视图 |
+| M2 片段编辑与排列 UI | 完成 | 唯一入口是片段编排；旧 7×N 网格视图与网格编辑已移除 |
 | M3 编译与模拟器演奏闭环 | 完成（模拟器） | `composition:play/stop`、逻辑编译 + 转场检查、循环试听、整曲演奏、播放头、问题回传 |
 | M4 真机可靠执行 | **未开始** | 需要 M0 的测量数据；当前真机能力参数仍是「待确认的兼容默认值」 |
 | M5 整体验收与旧入口收口 | 部分 | 默认入口已切换、e2e 覆盖新语义；真机验收与 handbook 更新未做 |
@@ -53,8 +54,7 @@
 | `packages/host/src/components/Arrangement.tsx`（新增） | 单条卡片序列：拖动排序、repeat 1–64、展开重复、复制、删除、每卡问题标记 |
 | `packages/host/src/components/CycleEditor.tsx`（新增） | 七槽位 + 秒/百分比标尺、静音与突出区间的拖拽/缩放/移动、选区数值编辑、0.1s 吸附、单击只选择 |
 | `packages/host/src/app/CycleWorkspace.tsx`（新增） | 试听一次 / 循环试听 / 从此片段播放 / 停止、播放头、门控原因、问题与转场面板、时钟校准 |
-| `packages/host/src/app/LegacyWorkspace.tsx`（新增，原 App 主体） | 旧 7×N 网格，标为「v1 旧格式诊断视图」 |
-| `packages/host/src/app/App.tsx` | 应用外壳：默认入口「片段编排」，可切到「旧网格」 |
+| `packages/host/src/app/App.tsx` | 应用外壳：Bridge 连接与运行时参数，唯一入口是片段编排 |
 | `packages/host/src/app/useBridge.ts` | 接收 `issues` |
 
 ### 测试
@@ -65,22 +65,22 @@
 
 ## 3. 关键实现决策
 
-1. **数据源只保留一份**：v2 作品是唯一可写主数据源；旧网格只读历史 v1 JSON（`ib-composer:project:v1` 不被覆盖）。
+1. **数据源只保留一份**：v2 作品是唯一可写主数据源；历史 v1 JSON（`ib-composer:project:v1`）不再有专属编辑视图，只能通过「导入」触发一次性迁移。
 2. **逻辑与设备分离**：`compileComposition` 只回答「应该听到什么」，`planExecution` 回答「当前设备能不能做到」，有阻塞项就拒绝正式播放。
 3. **旧管线兼容而非重写**：一个展开循环映射为一个 `bar`、固定 8 拍换算尺度，`u < 1000`；`EQUIP` 仍由旧调度器提前派发。
 4. **清空也是队列机制**（本轮实测修正）：真机/模拟器的「清空槽位」要到下一个循环头才生效，所以 `icon → 空位` 的清空指令会在上一轮尾部（`beat = 8`，即 `u = 875`）提前排队，既保证目标循环起点无残留，也不截短上一轮尾部。
 5. **突出不编译成原生 SOLO**：第一版用按公式算出的静音掩码，独奏结束后的恢复行为可测试（§5.2 第 7 条）。
 6. **边界复位显式化**：每轮 `u=0` 都编译完整期望状态，差量只与「上一轮计划末态」比较；尾部静音留下的 `muted=true` 一定会在下一轮起点生成显式 `unmute`。
-7. **音色标识可追溯**：UI 显示 `Melodies #10` 形式；未经核实的 Bass/Bell 名称只保留在旧网格视图。
+7. **音色标识可追溯**：UI 显示 `Melodies #10` 形式；未经核实的 Bass/Bell 名称不再出现在界面上。
 
 ## 4. 验证结果
 
 | 命令 | 结果 |
 | --- | --- |
 | `npm run typecheck` | 四个包通过 |
-| `npm test` | 109 项通过（含新增 82 项） |
+| `npm test` | 93 项通过 |
 | `npm run build` | Guest IIFE + Host 站点构建成功 |
-| `npm run test:e2e` | 全部通过（52 项断言），其中 v2 段落 16 项 |
+| `npm run test:e2e` | 全部通过（45 项断言），其中 v2 段落 13 项 |
 | `npm run verify` | 整链通过（typecheck → 单测 → 构建 → e2e） |
 
 > 说明：中间有一次 e2e 运行时，v1 段落的历史断言「相邻小节起点间隔中位偏差 < 12ms」因本机负载跑到 18.7–29.3ms 而失败（同一会话内另几次为 10.7ms 通过）。该断言度量的是浏览器 `setTimeout` 抖动，与本轮改动无关，最终整链运行通过。

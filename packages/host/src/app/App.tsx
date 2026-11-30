@@ -1,15 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_RUNTIME_OPTIONS, type RuntimeOptions } from '@ic/shared';
-import { Button, cx } from '../components/ui.tsx';
 import { CycleWorkspace } from './CycleWorkspace.tsx';
-import { LegacyWorkspace } from './LegacyWorkspace.tsx';
 import { useBridge } from './useBridge.ts';
 
 const OPTIONS_KEY = 'ib-composer:options:v2';
 const LEGACY_OPTIONS_KEY = 'ib-composer:options:v1';
-const VIEW_KEY = 'ib-composer:view';
-
-type WorkspaceView = 'cycle' | 'legacy';
 
 function loadOptions(): RuntimeOptions {
   try {
@@ -31,21 +26,12 @@ function loadOptions(): RuntimeOptions {
   }
 }
 
-function loadView(): WorkspaceView {
-  try {
-    return localStorage.getItem(VIEW_KEY) === 'legacy' ? 'legacy' : 'cycle';
-  } catch {
-    return 'cycle';
-  }
-}
-
 /**
- * 应用外壳：Bridge 连接与运行时参数由这里持有，两个工作区共用。
- * 默认入口是 v2 循环片段编辑器；旧 7×N 网格保留为「旧格式」诊断视图。
+ * 应用外壳：Bridge 连接与运行时参数由这里持有。
+ * 唯一入口是 v2 循环片段编辑器（旧 7×N 网格视图已移除，历史 v1 JSON 可在编辑器里导入迁移）。
  */
 export default function App() {
   const bridge = useBridge();
-  const [view, setView] = useState<WorkspaceView>(loadView);
   const [options, setOptions] = useState<RuntimeOptions>(loadOptions);
 
   useEffect(() => {
@@ -55,14 +41,6 @@ export default function App() {
       /* ignore */
     }
   }, [options]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(VIEW_KEY, view);
-    } catch {
-      /* ignore */
-    }
-  }, [view]);
 
   const syncedRef = useRef(false);
   useEffect(() => {
@@ -83,44 +61,18 @@ export default function App() {
     [bridge],
   );
 
-  const tabs = useMemo(
-    () =>
-      [
-        { id: 'cycle' as const, label: '片段编排', hint: 'v2 · 一个片段 = 一轮循环' },
-        { id: 'legacy' as const, label: '旧网格', hint: 'v1 旧格式诊断视图' },
-      ] as const,
-    [],
-  );
-
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-1 border-b border-slate-800 bg-slate-950 px-2 py-1">
-        {tabs.map((tab) => (
-          <Button
-            key={tab.id}
-            variant={view === tab.id ? 'active' : 'ghost'}
-            className={cx('px-2 py-1 text-[11px]')}
-            onClick={() => setView(tab.id)}
-            title={tab.hint}
-          >
-            {tab.label}
-          </Button>
-        ))}
-        <span className="ml-auto text-[10px] text-slate-600">
-          {view === 'cycle'
-            ? '默认入口：循环片段作品（schemaVersion 2）'
-            : '旧格式只用于诊断历史 JSON，不再作为可写主数据源'}
-        </span>
+      <div className="flex items-center gap-2 border-b border-slate-800 bg-slate-950 px-2 py-1">
+        <span className="text-[11px] text-slate-300">片段编排</span>
+        <span className="text-[10px] text-slate-600">一个片段 = 游戏自身的一轮循环</span>
+        <span className="ml-auto text-[10px] text-slate-600">循环片段作品（schemaVersion 2）</span>
         {!bridge.connected && (
           <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">Bridge 未连接</span>
         )}
       </div>
 
-      {view === 'cycle' ? (
-        <CycleWorkspace bridge={bridge} options={options} onOptions={patchOptions} />
-      ) : (
-        <LegacyWorkspace bridge={bridge} options={options} onOptions={patchOptions} />
-      )}
+      <CycleWorkspace bridge={bridge} options={options} onOptions={patchOptions} />
     </div>
   );
 }

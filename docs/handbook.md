@@ -1,16 +1,16 @@
 # Incredibox Composer · 自动化作曲工作台
 
 为 Steam 版《Incredibox / 节奏盒子》（Electron/Chromium）做的一套**外接自动化作曲系统**：
-在浏览器里用 7×N 网格编曲，通过 CDP 注入到游戏内部，由游戏自己的 `AudioContext` 循环时钟驱动，
+在浏览器里用「一个片段 = 一轮游戏循环」的方式编曲，通过 CDP 注入到游戏内部，由游戏自己的 `AudioContext` 循环时钟驱动，
 换装、静音、拍内切分全部踩在小节边界上；出带交给外部录制工具（如 OBS Studio），本系统只负责把编曲准时演奏出来。
 
 实现依据 `design.md` 的三层架构：
 
 ```
 [Host Web UI (React+Vite)]  <-- WebSocket -->  [Node.js CDP Bridge]  <-- CDP(9222) -->  [Incredibox Electron 进程]
-  7×N 网格编曲矩阵                              监听构建产物热注入                          [Guest Bundle (Vite IIFE)]
-  段落复制 / 局部跳转                            转发乐谱 JSON 与指令                        Hook AudioContext 硬件时钟
-  乐谱持久化 (JSON)                             管理连接生命周期                            前瞻调度器 (Lookahead Scheduler)
+  片段编排（7 槽位 × 时间轴）                    监听构建产物热注入                          [Guest Bundle (Vite IIFE)]
+  片段复制 / 重复 / 整曲演奏                      转发作品 JSON 与指令                        Hook AudioContext 硬件时钟
+  作品持久化 (JSON)                             管理连接生命周期                            前瞻调度器 (Lookahead Scheduler)
 ```
 
 ---
@@ -45,17 +45,17 @@ IC_NO_SIM=1 npm run dev
 ```text
 incredibox-composer/
 ├── packages/
-│   ├── shared/          领域模型、状态推演、调度编译、网格编辑、乐谱序列化（+27 个单测）
+│   ├── shared/          领域模型、状态推演、调度编译、片段求值、乐谱序列化（+93 个单测）
 │   ├── guest/           注入游戏内部的运行时（Vite lib → IIFE 单文件 dist/guest.bundle.js）
 │   │   ├── adapter/     dom / sim / api 三种 GameAdapter 实现
 │   │   ├── audio-clock  AudioContext + AudioBufferSourceNode.start 打桩，重建循环时钟
 │   │   └── transport    前瞻调度器（相位模型 + 提前量 + 批次下发）
 │   ├── bridge/          CDP 连接/目标定位/热注入/WS Hub/静态托管/断线重连
-│   └── host/            React 7×N 网格 DAW UI（Tailwind v4）
+│   └── host/            React 片段编排 DAW UI（Tailwind v4）
 ├── sim/                 内置模拟游戏页（开发与验收用，非官方）
 ├── scripts/
 │   ├── dev.mjs          开发编排（guest watch + bridge + vite dev）
-│   └── e2e.mjs          端到端验收（headless Chrome，32 项断言）
+│   └── e2e.mjs          端到端验收（headless Chrome，45 项断言）
 └── dist/guest.bundle.js 注入产物（Bridge 监听它的变更做热注入）
 ```
 
@@ -148,7 +148,7 @@ t+16.5s idle                            3 小节播完自动停止
 
 ## 6. 验收结果
 
-`npm test`（27 项单测）与 `npm run test:e2e`（33 项端到端断言，headless Chrome + 模拟器 + 真实 Bridge）覆盖：
+`npm test`（93 项单测）与 `npm run test:e2e`（45 项端到端断言，headless Chrome + 模拟器 + 真实 Bridge）覆盖：
 
 ```
 ✓ CDP 1 秒内自动连上目标页并注入 bundle，适配层自动识别 sim
