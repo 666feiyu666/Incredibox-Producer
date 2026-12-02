@@ -16,6 +16,15 @@ import type { Adapter } from './adapter/index.ts';
 export type TransportTarget = 'play' | 'sync';
 export type TransportMode = 'idle' | 'validating' | 'preparing' | 'waitingBoundary' | 'playing' | 'stopping' | 'error';
 
+/**
+ * bonus 被点击后，游戏要先走 loader / 全屏过渡才出现 `.video.show`
+ * （真机实测 alpha 约 1s、V5 Brazil 约 9s，随版本与窗口状态变化）。
+ * 超过这个时间还没出现就认为没播，恢复派发，避免状态永久卡住。
+ */
+const BONUS_START_TIMEOUT_SEC = 15;
+/** bonus 动画等待上限（兜底） */
+const BONUS_HOLD_MAX_SEC = 60;
+
 export interface TransportStartOptions {
   /** 循环试听：到末轮边界后回到第 1 轮，重新派发同一轮的边界指令 */
   loop?: boolean;
@@ -85,6 +94,11 @@ export class Transport {
 
   private fireCount = 0;
   private lateCount = 0;
+  /**
+   * bonus 播放挂起：`BONUS` 被游戏接受后，后续轮次的换装/撤下必须停下等动画播完，
+   * 否则动画刚起步就被这些输入打断（实测点击后 0.6s 就开始下一轮换装，动画直接没了）。
+   */
+  private bonusHold: { clickedAt: number; bar: number; sawPlaying: boolean } | null = null;
   /** setTimeout 相对 AudioContext 时钟的系统性迟到补偿（秒，指数滑动平均） */
   private timerBias = 0;
   private lastPublishAt = 0;
@@ -146,6 +160,7 @@ export class Transport {
     this.mode = 'stopping';
     this.publish(true);
     this.groups = [];
+    this.bonusHold = null;
     this.clearTimers();
     this.stopTicker();
     this.mode = 'idle';
@@ -162,6 +177,7 @@ export class Transport {
   fail(): void {
     this.mode = 'error';
     this.groups = [];
+    this.bonusHold = null;
     this.clearTimers();
     this.stopTicker();
     this.publish(true);
@@ -190,6 +206,7 @@ export class Transport {
     this.target = target;
     this.mode = 'preparing';
     this.groups = [];
+    this.bonusHold = null;
     this.fired.clear();
     this.fireCount = 0;
     this.lateCount = 0;
@@ -326,6 +343,13 @@ export class Transport {
       this.publish();
       if (!this.boundaryReached(t, duration)) return;
       this.beginPlayback(t, duration);
+      return;
+    }
+
+    // bonus 播放期间冻结派发：小节号不推进、不排新 cue，等动画播完再对齐
+    if (this.bonusHold) {
+      this.tickBonusHold(t);
+      this.publish();
       return;
     }
 
@@ -481,6 +505,16 @@ export class Transport {
       this.fireCount += 1;
       if (lateMs > lateFence) this.lateCount += 1;
       this.cb.onCue(cue, firedAt, lateMs);
+      if (this.bonusHold) {
+        // BONUS 已被游戏接受：本组剩下的是「下一轮边界」的换装/撤下（和 bonus 同一个
+        // 87.5% 位置），它们会立刻改写舞台组合、把刚起步的 bonus 动画打断。
+        // 这里不标记 fired、也不派发，恢复时 enterBar 会把它们重新排进当前轮。
+        const deferred = group.cues.length - group.cues.indexOf(cue) - 1;
+        if (deferred > 0) {
+          this.cb.log('info', `bonus 播放期间推迟本组的 ${deferred} 条边界指令，动画结束后重新派发`);
+        }
+        break;
+      }
     }
     if (lateMs > lateFence) {
       this.cb.log('warn', `第 ${this.bar} 小节指令迟到 ${lateMs.toFixed(1)}ms（游戏掉帧或主线程阻塞）`);
@@ -507,12 +541,76 @@ export class Transport {
       case 'CLEAR':
         this.adapter.clearSlot(cue.slotIndex);
         break;
-      case 'BONUS':
-        this.adapter.triggerBonus();
+      case 'BONUS': {
+        const accepted = this.adapter.triggerBonus();
+        // 只在「点了、且适配层能观测动画」时挂起：无法观测时按瞬时动作处理，避免永远卡住
+        if (accepted && typeof this.adapter.isBonusPlaying === 'function') this.beginBonusHold();
         break;
+      }
       default:
         break;
     }
+  }
+
+  /**
+   * 冻结派发，等游戏把 bonus 动画播完。
+   *
+   * 游戏收到 bonus 点击后先走 loader / 全屏过渡才真正播 `.video.show`，
+   * 期间任何换装、撤下都会打断它。所以这里立刻取消已排定的定时器与当前轮剩余 cue，
+   * 小节号停在触发轮，恢复时再按游戏当时所在的循环重新对齐。
+   */
+  private beginBonusHold(): void {
+    const t = this.adapter.getAudioTime();
+    this.bonusHold = { clickedAt: t, bar: this.bar, sawPlaying: false };
+    this.clearTimers();
+    this.groups = [];
+    this.cb.log(
+      'info',
+      `第 ${this.bar} 小节 bonus 已触发：暂停派发后续轮次的输入，等待动画播放（避免把动画打断）`,
+    );
+  }
+
+  private tickBonusHold(t: number): void {
+    const hold = this.bonusHold;
+    if (!hold) return;
+    const playing = this.adapter.isBonusPlaying?.() === true;
+    if (playing) hold.sawPlaying = true;
+    const elapsed = t - hold.clickedAt;
+
+    if (!hold.sawPlaying && elapsed > BONUS_START_TIMEOUT_SEC) {
+      this.endBonusHold(`点击后 ${BONUS_START_TIMEOUT_SEC}s 仍未出现 bonus 动画，按未播放处理`);
+      return;
+    }
+    if (hold.sawPlaying && !playing) {
+      this.endBonusHold('bonus 动画播放完毕');
+      return;
+    }
+    if (elapsed > BONUS_HOLD_MAX_SEC) {
+      this.endBonusHold(`bonus 等待超过 ${BONUS_HOLD_MAX_SEC}s`);
+    }
+  }
+
+  /** 解除挂起：按游戏当前所在循环重新锚定，后续轮次从下一个循环头继续 */
+  private endBonusHold(reason: string): void {
+    if (!this.bonusHold) return;
+    const hold = this.bonusHold;
+    this.bonusHold = null;
+
+    const t = this.adapter.getAudioTime();
+    this.syncPhase(t);
+    const duration = this.loopDuration();
+    const loopStart = this.loopStartAt(t, duration);
+    this.advancedBoundary = loopStart;
+    this.lastLoopStart = loopStart;
+    this.bar = hold.bar;
+    this.groups = [];
+    // 把 bonus 期间推迟的本轮边界指令重新收集回来（它们没被标记 fired），
+    // 逾期会在下一次 tick 立即派发，仍然在下一个循环头生效。
+    this.enterBar(hold.bar, loopStart);
+    this.cb.log(
+      'info',
+      `${reason}：第 ${hold.bar} 小节结束，重新对齐循环后从第 ${Math.min(hold.bar + 1, this.totalBars)} 小节继续`,
+    );
   }
 
   private finish(reason: 'end' | 'synced'): void {

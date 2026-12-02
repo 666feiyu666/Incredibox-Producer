@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "title": "Alpha · Two",
+  "title": "Alpha · One",
   "versionId": "V1_Alpha",
   "timing": {
     "referenceDurationSec": 5.3333,
@@ -411,14 +411,9 @@
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "hold",
+          "mode": "clear",
           "iconId": null,
-          "muteRanges": [
-            {
-              "start": 0,
-              "end": 1000
-            }
-          ]
+          "muteRanges": []
         },
         {
           "slotIndex": 1,
