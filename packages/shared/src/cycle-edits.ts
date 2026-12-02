@@ -179,6 +179,11 @@ export function setClipName(project: CycleComposition, clipId: string, name: str
   return updateClip(project, clipId, (clip) => ({ ...clip, name }));
 }
 
+/** 该片段播完后是否触发游戏 bonus */
+export function setClipBonus(project: CycleComposition, clipId: string, bonus: boolean): CycleComposition {
+  return updateClip(project, clipId, (clip) => ({ ...clip, bonus }));
+}
+
 export function setClipRepeat(project: CycleComposition, clipId: string, repeat: number): EditOutcome {
   if (!Number.isInteger(repeat) || repeat < 1 || repeat > MAX_CLIP_REPEAT) {
     return reject(

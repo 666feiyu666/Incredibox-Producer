@@ -239,9 +239,13 @@ export class AudioClock {
   private sourceAnchor(s: TrackedSource): number {
     const duration = s.duration;
     const origin = this.originOf(s);
-    const elapsed = s.ctx.currentTime - origin;
-    if (elapsed < 0) return origin;
-    return origin + Math.floor(elapsed / duration) * duration;
+    const now = s.ctx.currentTime;
+    let anchor = origin;
+    if (now >= origin) anchor = origin + Math.floor((now - origin) / duration) * duration;
+    // 永不返回未来时刻：未来预排 source 的 anchor 回退一个循环，
+    // 否则 transport 会把 bar 提前推进到下一个（甚至下下个）循环、跳过小节、丢掉 cue。
+    if (anchor > now + 1e-3) anchor -= duration;
+    return anchor;
   }
 
   /**
@@ -277,8 +281,13 @@ export class AudioClock {
     });
     const best = clusters[0];
     if (!best) return null;
-    // 非循环 source 每循环重新 start：最新的 startTime 才是当前循环的真实起点
-    const master = best.items.reduce((newest, s) => (s.startTime > newest.startTime ? s : newest), best.items[0]!);
+    // 非循环 source 每循环重新 start：取「已经开始」的最新 startTime 作为当前循环起点。
+    // 游戏会提前 start 下一个循环的 buffer（startTime 在未来），若选中它会把相位提前一个循环，
+    // 导致 bar 提前推进、cue 在真正到点前被覆盖——所以过滤掉未来预排的 source。
+    const now = this.rawAudioTime();
+    const started = best.items.filter((s) => s.startTime <= now + 1e-3);
+    const pool = started.length > 0 ? started : best.items;
+    const master = pool.reduce((newest, s) => (s.startTime > newest.startTime ? s : newest), pool[0]!);
     return {
       duration: best.duration,
       anchor: this.sourceAnchor(master),

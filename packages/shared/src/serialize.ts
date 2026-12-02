@@ -51,6 +51,7 @@ export function serializeComposition(project: CycleComposition): string {
           end: range.end,
           slotIndex: range.slotIndex,
         })),
+        bonus: clip.bonus === true,
       })),
     },
     null,
@@ -219,7 +220,7 @@ export function parseComposition(raw: unknown): CompositionParseResult {
       }
     }
 
-    clips.push({ id: rawClip.id, name: rawClip.name, repeat: rawClip.repeat, slots, focusRanges, soloRanges });
+    clips.push({ id: rawClip.id, name: rawClip.name, repeat: rawClip.repeat, slots, focusRanges, soloRanges, bonus: rawClip.bonus === true });
   }
 
   const project: CycleComposition = {

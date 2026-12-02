@@ -410,6 +410,17 @@ export function planToLegacyProject(plan: LogicalPlan, project: CycleComposition
         }
       }
     }
+    // 该片段播完后触发游戏 bonus（编排里显式标记的卡片）
+    const bonusClip = clipById(plan.snapshot, cycle.occurrence.clipId);
+    if (bonusClip?.bonus) {
+      events.push({
+        id: `bonus|${cycle.occurrence.clipId}|${cycle.occurrence.repeatIndex}`,
+        bar,
+        beat: beatsPerBar,
+        slotIndex: 0,
+        action: 'BONUS',
+      });
+    }
   });
 
   return {

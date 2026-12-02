@@ -309,6 +309,24 @@ export class DomAdapter extends BaseAdapter {
     super.dispose();
   }
 
+  /** 触发游戏 bonus（如 Santa）：点击游戏里的 bonus 按钮（弹跳态优先） */
+  override triggerBonus(): boolean {
+    // 只点「弹跳态」按钮：游戏只在组合凑齐、bonus 就绪时才响应点击
+    const button = document.querySelector('.bt-bonus.bounce');
+    if (!(button instanceof HTMLElement)) {
+      this.log('warn', 'bonus 按钮未弹跳（当前音色组合未凑齐 bonus），无法触发');
+      return false;
+    }
+    this.log('success', `触发游戏 bonus（${button.id || 'bonus'}）`);
+    this.clickElement(button);
+    return true;
+  }
+
+  /** 是否正在播放 bonus 动画（.video.show） */
+  override isBonusPlaying(): boolean {
+    return !!document.querySelector('.video.show');
+  }
+
   clearSlot(slotIndex: number): void {
     const slot = this.ensureSlots()[slotIndex];
     if (!slot) return;

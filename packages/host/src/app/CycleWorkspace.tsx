@@ -15,6 +15,7 @@ import {
   moveClipById,
   planExecution,
   removeClip,
+  setClipBonus,
   setClipName,
   setClipRepeat,
   setFocusRanges,
@@ -579,6 +580,7 @@ export function CycleWorkspace({
                 onSetMutes={(slotIndex, ranges) => updateMutes(selectedClip.id, slotIndex, ranges)}
                 onSetFocus={(ranges) => updateFocus(selectedClip.id, ranges)}
                 onSetSolo={(ranges) => updateSolo(selectedClip.id, ranges)}
+                onToggleBonus={(bonus) => store.update((p) => setClipBonus(p, selectedClip.id, bonus), '片段 Bonus')}
                 issues={validation.filter((issue) => issue.clipId === selectedClip.id)}
               />
             ) : (

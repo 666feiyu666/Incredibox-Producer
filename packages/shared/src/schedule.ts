@@ -93,8 +93,10 @@ function actionOrder(action: ActionType): number {
       return 4;
     case 'UNSOLO':
       return 5;
-    default:
+    case 'BONUS':
       return 6;
+    default:
+      return 7;
   }
 }
 

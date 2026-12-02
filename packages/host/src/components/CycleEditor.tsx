@@ -45,6 +45,7 @@ export interface CycleEditorProps {
   onSetMutes: (slotIndex: number, ranges: CycleRange[]) => void;
   onSetFocus: (ranges: FocusRange[]) => void;
   onSetSolo: (ranges: SoloRange[]) => void;
+  onToggleBonus: (bonus: boolean) => void;
   issues: ValidationIssue[];
 }
 
@@ -65,6 +66,7 @@ export function CycleEditor({
   onSetMutes,
   onSetFocus,
   onSetSolo,
+  onToggleBonus,
   issues,
 }: CycleEditorProps) {
   const [selectedSlot, setSelectedSlot] = useState(0);
@@ -351,6 +353,14 @@ export function CycleEditor({
           ))}
           <Button variant={snap ? 'active' : 'default'} className="px-2 py-1 text-[11px]" onClick={onToggleSnap}>
             吸附 {snap ? `0.1s` : '关'}
+          </Button>
+          <Button
+            variant={clip.bonus ? 'active' : 'default'}
+            className="px-2 py-1 text-[11px]"
+            title="该片段播完后触发游戏 bonus（如 Santa）"
+            onClick={() => onToggleBonus(!clip.bonus)}
+          >
+            Bonus
           </Button>
         </span>
       }

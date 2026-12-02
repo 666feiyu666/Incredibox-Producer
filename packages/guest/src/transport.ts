@@ -345,9 +345,11 @@ export class Transport {
     if (nextBoundary > this.advancedBoundary + 1e-6 && nextBoundary - t <= lookahead) {
       if (!this.advanceBar(nextBoundary, duration)) return;
       this.schedule(t, duration);
-    } else if (progress < 0.02 && nextBoundary - duration > this.advancedBoundary + 1e-6) {
-      // 兜底：相位模型与真实时钟出现跳变时，用回绕补一次推进
-      if (!this.advanceBar(loopStart + duration, duration)) return;
+    } else if (progress < 0.02 && loopStart - this.advancedBoundary >= duration * 0.5) {
+      // 兜底：相位模型与真实时钟出现跳变（错过了主分支的边界推进）时补一次。
+      // 要求 loopStart 至少领先上次推进半个循环，避免主分支刚推进后因相位浮点误差
+      // 再推进一次（那会让 bar 每次 +2、跳过小节、丢掉 cue）。
+      if (!this.advanceBar(loopStart, duration)) return;
       this.schedule(t, duration);
     }
 
@@ -504,6 +506,9 @@ export class Transport {
         break;
       case 'CLEAR':
         this.adapter.clearSlot(cue.slotIndex);
+        break;
+      case 'BONUS':
+        this.adapter.triggerBonus();
         break;
       default:
         break;

@@ -63,6 +63,8 @@ export interface CycleClip {
   slots: CycleSlot[];
   focusRanges: FocusRange[];
   soloRanges: SoloRange[];
+  /** 该片段播完后触发游戏 bonus（如 Incredibox 的 Santa 动画） */
+  bonus?: boolean;
 }
 
 export type TimingSource = 'measured' | 'manual' | 'legacy-estimate' | 'unknown';
@@ -141,6 +143,7 @@ export function emptyClip(name = '新片段', id = newClipId()): CycleClip {
     slots: Array.from({ length: SLOT_COUNT }, (_, slotIndex) => emptySlot(slotIndex)),
     focusRanges: [],
     soloRanges: [],
+    bonus: false,
   };
 }
 
@@ -173,6 +176,7 @@ export function cloneClip(clip: CycleClip, options: { keepId?: boolean } = {}): 
     slots: clip.slots.map(cloneSlot),
     focusRanges: clip.focusRanges.map((r) => ({ start: r.start, end: r.end, slotIndex: r.slotIndex })),
     soloRanges: clip.soloRanges.map((r) => ({ start: r.start, end: r.end, slotIndex: r.slotIndex })),
+    bonus: clip.bonus ?? false,
   };
 }
 
@@ -823,6 +827,7 @@ export function normalizeClip(clip: CycleClip): CycleClip {
     })),
     focusRanges: normalizeFocusRanges(clip.focusRanges),
     soloRanges: normalizeSoloRanges(clip.soloRanges),
+    bonus: clip.bonus ?? false,
   };
 }
 

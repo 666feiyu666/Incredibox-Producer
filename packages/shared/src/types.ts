@@ -12,7 +12,7 @@ export const SLOT_COUNT = 7;
 /** 20 个音色图标 (0 - 19) */
 export const ICON_COUNT = 20;
 
-export type ActionType = 'EQUIP' | 'MUTE' | 'UNMUTE' | 'SOLO' | 'UNSOLO' | 'CLEAR';
+export type ActionType = 'EQUIP' | 'MUTE' | 'UNMUTE' | 'SOLO' | 'UNSOLO' | 'CLEAR' | 'BONUS';
 
 export interface CueEvent {
   id: string;
@@ -65,6 +65,10 @@ export interface GameAdapter {
   setSolo(slotIndex: number, solo: boolean): void;
   /** 可验证的舞台观测；不支持时返回 null（标 unknown） */
   observeStage?(): StageSnapshot | null;
+  /** 触发游戏 bonus（如 Santa）；不可用/未弹跳时返回 false */
+  triggerBonus?(): boolean;
+  /** 是否正在播放 bonus 动画 */
+  isBonusPlaying?(): boolean;
 }
 
 /** GameAdapter 的可选扩展（不强制，供调度器/UI 增强） */

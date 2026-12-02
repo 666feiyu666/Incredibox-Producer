@@ -131,6 +131,16 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
     return null;
   }
 
+  /** 触发游戏 bonus；不支持时返回 false */
+  triggerBonus(): boolean {
+    return false;
+  }
+
+  /** 是否正在播放 bonus 动画 */
+  isBonusPlaying(): boolean {
+    return false;
+  }
+
   protected stageOf(slotIndex: number): SlotStage | null {
     return this.tracked[slotIndex] ?? null;
   }
