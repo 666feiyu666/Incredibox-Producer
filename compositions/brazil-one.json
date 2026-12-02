@@ -1,266 +1,959 @@
 {
-  "title": "Brazil · Intro→Build-up→Drop1→Breakdown→Drop2(Bonus Chegou)→Outro(渐收+吉他独奏)→循环末收音（112s）",
+  "schemaVersion": 2,
+  "title": "Brazil · One",
   "versionId": "V5_Brazil",
-  "bpm": 60,
-  "beatsPerBar": 8,
-  "totalBars": 14,
-  "events": [
+  "timing": {
+    "referenceDurationSec": 8,
+    "source": "manual",
+    "confirmed": true
+  },
+  "clips": [
     {
-      "id": "b1-1-s3-equip",
-      "bar": 1,
-      "beat": 1,
-      "slotIndex": 3,
-      "action": "EQUIP",
-      "iconId": 10
+      "id": "clipmx61hq2p17q11",
+      "name": "循环 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b1-1-s1-equip",
-      "bar": 1,
-      "beat": 1,
-      "slotIndex": 1,
-      "action": "EQUIP",
-      "iconId": 2
+      "id": "clipmx61hq2p2456h",
+      "name": "循环 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b2-1-s0-equip",
-      "bar": 2,
-      "beat": 1,
-      "slotIndex": 0,
-      "action": "EQUIP",
-      "iconId": 0
+      "id": "clipmx61hq2p30y77",
+      "name": "循环 3",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 750,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": [
+            {
+              "start": 750,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 900,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b2-1-s4-equip",
-      "bar": 2,
-      "beat": 1,
-      "slotIndex": 4,
-      "action": "EQUIP",
-      "iconId": 15
+      "id": "clipmx61hq2p45ke0",
+      "name": "循环 4",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b3-1-s2-equip",
-      "bar": 3,
-      "beat": 1,
-      "slotIndex": 2,
-      "action": "EQUIP",
-      "iconId": 5
+      "id": "clipmx61hq2p5ogsa",
+      "name": "循环 5",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 500
+            },
+            {
+              "start": 900,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": [
+            {
+              "start": 900,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 500,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b3-7-s0-mute",
-      "bar": 3,
-      "beat": 7,
-      "slotIndex": 0,
-      "action": "MUTE"
+      "id": "clipmx61hq2p6f03c",
+      "name": "循环 6",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": [
+            {
+              "start": 900,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b3-7-s2-mute",
-      "bar": 3,
-      "beat": 7,
-      "slotIndex": 2,
-      "action": "MUTE"
+      "id": "clipmx61hq2p7yula",
+      "name": "循环 7",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 750,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": [
+            {
+              "start": 750,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 900,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 900,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b4-1-s0-unmute",
-      "bar": 4,
-      "beat": 1,
-      "slotIndex": 0,
-      "action": "UNMUTE"
+      "id": "clipmx61hq2p86o4l",
+      "name": "循环 8",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "hold",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": true
     },
     {
-      "id": "b4-1-s2-unmute",
-      "bar": 4,
-      "beat": 1,
-      "slotIndex": 2,
-      "action": "UNMUTE"
+      "id": "clipmx61hq2p92swa",
+      "name": "循环 9",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b4-1-s4-equip",
-      "bar": 4,
-      "beat": 1,
-      "slotIndex": 4,
-      "action": "EQUIP",
-      "iconId": 17
+      "id": "clipmx61hq2pah3ej",
+      "name": "循环 10",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b5-1-s5-equip",
-      "bar": 5,
-      "beat": 1,
-      "slotIndex": 5,
-      "action": "EQUIP",
-      "iconId": 7
+      "id": "clipmx61hq2pb9zkk",
+      "name": "循环 11",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": [
+            {
+              "start": 500,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b5-1-s1-mute",
-      "bar": 5,
-      "beat": 1,
-      "slotIndex": 1,
-      "action": "MUTE"
+      "id": "clipmx61hq2pc5hzv",
+      "name": "循环 12",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": [
+            {
+              "start": 500,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": [
+            {
+              "start": 900,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b5-5-s1-unmute",
-      "bar": 5,
-      "beat": 5,
-      "slotIndex": 1,
-      "action": "UNMUTE"
+      "id": "clipmx61hq2pd30zz",
+      "name": "循环 13",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     },
     {
-      "id": "b5-5-s5-mute",
-      "bar": 5,
-      "beat": 5,
-      "slotIndex": 5,
-      "action": "MUTE"
-    },
-    {
-      "id": "b6-1-s0-mute",
-      "bar": 6,
-      "beat": 1,
-      "slotIndex": 0,
-      "action": "MUTE"
-    },
-    {
-      "id": "b6-1-s1-mute",
-      "bar": 6,
-      "beat": 1,
-      "slotIndex": 1,
-      "action": "MUTE"
-    },
-    {
-      "id": "b6-1-s2-mute",
-      "bar": 6,
-      "beat": 1,
-      "slotIndex": 2,
-      "action": "MUTE"
-    },
-    {
-      "id": "b6-3-s1-equip",
-      "bar": 6,
-      "beat": 3,
-      "slotIndex": 1,
-      "action": "EQUIP",
-      "iconId": 3
-    },
-    {
-      "id": "b6-3-s2-equip",
-      "bar": 6,
-      "beat": 3,
-      "slotIndex": 2,
-      "action": "EQUIP",
-      "iconId": 8
-    },
-    {
-      "id": "b7-1-s0-unmute",
-      "bar": 7,
-      "beat": 1,
-      "slotIndex": 0,
-      "action": "UNMUTE"
-    },
-    {
-      "id": "b7-1-s2-unmute",
-      "bar": 7,
-      "beat": 1,
-      "slotIndex": 2,
-      "action": "UNMUTE"
-    },
-    {
-      "id": "b7-1-s1-unmute",
-      "bar": 7,
-      "beat": 1,
-      "slotIndex": 1,
-      "action": "UNMUTE"
-    },
-    {
-      "id": "b7-1-s3-equip",
-      "bar": 7,
-      "beat": 1,
-      "slotIndex": 3,
-      "action": "EQUIP",
-      "iconId": 12
-    },
-    {
-      "id": "b7-7-s0-mute",
-      "bar": 7,
-      "beat": 7,
-      "slotIndex": 0,
-      "action": "MUTE"
-    },
-    {
-      "id": "b7-7-s2-mute",
-      "bar": 7,
-      "beat": 7,
-      "slotIndex": 2,
-      "action": "MUTE"
-    },
-    {
-      "id": "b8-1-s0-unmute",
-      "bar": 8,
-      "beat": 1,
-      "slotIndex": 0,
-      "action": "UNMUTE"
-    },
-    {
-      "id": "b8-1-s2-unmute",
-      "bar": 8,
-      "beat": 1,
-      "slotIndex": 2,
-      "action": "UNMUTE"
-    },
-    {
-      "id": "b8-1-s4-mute",
-      "bar": 8,
-      "beat": 1,
-      "slotIndex": 4,
-      "action": "MUTE"
-    },
-    {
-      "id": "b8-1-s6-equip",
-      "bar": 8,
-      "beat": 1,
-      "slotIndex": 6,
-      "action": "EQUIP",
-      "iconId": 16
-    },
-    {
-      "id": "b11-1-s6-mute",
-      "bar": 11,
-      "beat": 1,
-      "slotIndex": 6,
-      "action": "MUTE"
-    },
-    {
-      "id": "b11-5-s2-mute",
-      "bar": 11,
-      "beat": 5,
-      "slotIndex": 2,
-      "action": "MUTE"
-    },
-    {
-      "id": "b12-1-s0-mute",
-      "bar": 12,
-      "beat": 1,
-      "slotIndex": 0,
-      "action": "MUTE"
-    },
-    {
-      "id": "b12-5-s1-mute",
-      "bar": 12,
-      "beat": 5,
-      "slotIndex": 1,
-      "action": "MUTE"
-    },
-    {
-      "id": "b13-1-s3-equip",
-      "bar": 13,
-      "beat": 1,
-      "slotIndex": 3,
-      "action": "EQUIP",
-      "iconId": 10
-    },
-    {
-      "id": "b14-8-s3-mute",
-      "bar": 14,
-      "beat": 8,
-      "slotIndex": 3,
-      "action": "MUTE"
+      "id": "clipmx61hq2pe8511",
+      "name": "循环 14",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": [
+            {
+              "start": 875,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
     }
   ]
 }

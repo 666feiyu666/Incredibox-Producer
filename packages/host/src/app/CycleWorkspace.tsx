@@ -34,7 +34,7 @@ import {
   type RuntimeOptions,
   type ValidationIssue,
 } from '@ic/shared';
-import { LogPanel, ProbePanel, Settings, SidePanel, type SideTab } from '../components/SidePanel.tsx';
+import { LogPanel, ProbePanel, ProjectsPanel, Settings, SidePanel, type SideTab } from '../components/SidePanel.tsx';
 import { Arrangement } from '../components/Arrangement.tsx';
 import { CycleEditor, type EditorTool } from '../components/CycleEditor.tsx';
 import { Badge, Button, NumberInput, Panel, Select, TextInput, cx } from '../components/ui.tsx';
@@ -94,7 +94,7 @@ export function CycleWorkspace({
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [tool, setTool] = useState<EditorTool>('select');
   const [snap, setSnap] = useState(true);
-  const [tab, setTab] = useState<SideTab>('inspect');
+  const [tab, setTab] = useState<SideTab>('projects');
   const [banner, setBanner] = useState<{ tone: 'cyan' | 'rose' | 'amber'; text: string } | null>(null);
   const [durationInput, setDurationInput] = useState<string>('');
   const playingSnapshot = useRef<string | null>(null);
@@ -270,9 +270,7 @@ export function CycleWorkspace({
         ? '已保存'
         : store.saveState === 'failed'
           ? '保存失败'
-          : store.pendingMigration
-            ? '迁移待确认（暂不落盘）'
-            : '未修改';
+          : '未修改';
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -409,32 +407,6 @@ export function CycleWorkspace({
           </Button>
         </div>
       </header>
-
-      {/* 迁移报告 */}
-      {store.pendingMigration && (
-        <div className="border-b border-amber-900/60 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="amber">旧谱迁移</Badge>
-            <span>
-              「{store.pendingMigration.legacy.title}」→ {store.pendingMigration.project.clips.length} 张卡片，
-              推算单循环 {store.pendingMigration.estimatedDurationSec?.toFixed(2) ?? '?'}s（未确认）
-            </span>
-            <span className="text-amber-400/80">
-              {store.pendingMigration.issues.filter((i) => i.severity === 'error').length} 个阻塞项 /{' '}
-              {store.pendingMigration.issues.filter((i) => i.severity === 'warning').length} 个提示
-            </span>
-            <Button variant="active" className="ml-auto" onClick={store.acceptMigration}>
-              接受迁移并写入 v2
-            </Button>
-            <Button variant="ghost" onClick={store.dismissMigration}>
-              放弃
-            </Button>
-          </div>
-          <div className="mt-1 max-h-28 overflow-auto">
-            <IssueList issues={store.pendingMigration.issues} project={store.pendingMigration.project} />
-          </div>
-        </div>
-      )}
 
       {(store.loadError || store.saveError || banner) && (
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/70 px-3 py-1.5 text-[11px]">
@@ -605,6 +577,20 @@ export function CycleWorkspace({
         </section>
 
         <SidePanel tab={tab} onTab={setTab}>
+          {tab === 'projects' && (
+            <ProjectsPanel
+              projects={store.projects}
+              currentProjectId={store.currentProjectId}
+              onCreate={store.createProject}
+              onOpen={store.openProject}
+              onDelete={store.deleteProject}
+              onDuplicate={store.duplicateProject}
+              onRename={store.renameProject}
+              onReorder={store.reorderProjects}
+              onExportLibrary={store.exportLibrary}
+              onImportLibrary={() => void store.importLibraryFromFile()}
+            />
+          )}
           {tab === 'inspect' && (
             <div className="flex min-h-0 flex-1 flex-col gap-2">
               <Panel title="问题" bodyClassName="overflow-auto">

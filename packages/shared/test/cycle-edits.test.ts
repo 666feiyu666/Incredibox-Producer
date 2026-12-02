@@ -249,11 +249,6 @@ describe('v2 序列化往返（严格解析）', () => {
     expect(result).toMatchObject({ ok: false, kind: 'future-version' });
   });
 
-  it('旧格式被识别为需要迁移，而不是静默修复', () => {
-    const result = parseComposition({ title: 'old', versionId: 'V5_Brazil', bpm: 60, beatsPerBar: 8, totalBars: 2, events: [] });
-    expect(result).toMatchObject({ ok: false, kind: 'legacy' });
-  });
-
   it('非法区间不会被 clamp 成合法值', () => {
     const clip = clipWith([[0, 0]]);
     const project = composition([clip]);

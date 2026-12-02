@@ -66,20 +66,11 @@ audible(s,u) = hasIcon(s) && !muted(s,u)
 
 规范化只排序、合并合法同类区间。非法编号、重复 ID、冲突效果或越界数据必须报告，不做隐式修复。设备规划接收逻辑计划，返回可定位的错误/警告，不修改作品。
 
-## 保存与迁移
+## 保存与校验
 
-只保存创作内容及参考时钟；不保存播放状态、编译结果或设备延迟。单份作品文件固定 `schemaVersion: 2`（`.v2.json` 是导入导出的交换单元）；多作品的持久化见 [项目管理与项目库](#项目管理与项目库)。保留旧 `ib-composer:project:v1` 备份，迁移报告经用户接受后才写入。
+只保存创作内容及参考时钟；不保存播放状态、编译结果或设备延迟。单份作品文件固定 `schemaVersion: 2`（`.v2.json` 是导入导出的交换单元）；多作品的持久化见 [项目管理与项目库](#项目管理与项目库)。
 
-严格校验区间、ID、repeat、版本与槽位。未来 schemaVersion 拒绝打开并保留原文件；损坏 JSON 不退回空作品。写入失败保留内存草稿并允许导出。
-
-旧谱迁移规则：
-
-1. 无 schemaVersion 且符合旧 CompositionProject 结构时视为 v1。`totalBars` 映射为循环数，每轮生成一张 repeat=1 卡片。
-2. 遍历旧事件还原每轮完整音色与静音状态；持续静音实体化为区间。迁移写显式 `set/clear`，不变成依赖上下文的 `hold`。兼容旧 v2 缺省 mode 时按 `iconId === null → clear`、否则 set 推导。
-3. 旧位置换算为 `round((beat - 1) / beatsPerBar × 1000)`；即时事件落在 1000 时归下一轮起点。超出作品末尾必须报告，不静默扩容或删除。
-4. 同位置事件遵循旧调度器的明确动作排序；与旧网格推演结果冲突时要求处理，不随机选一种解释。
-5. 循环内 EQUIP、语义不完整的 SOLO、重复音色、同槽冲突和非法时间列为阻塞项并定位源事件。调整到循环头或改写为有结束位置的 Focus 需预览并明确接受，不丢弃或 clamp。
-6. 旧 BPM/拍数推算时长仅为未确认候选，不能外推全部游戏版本。
+严格校验区间、ID、repeat、版本与槽位。未来 schemaVersion 拒绝打开并保留原文件；损坏 JSON 不退回空作品。写入失败保留内存草稿并允许导出。缺少 `schemaVersion` 或旧格式文件按不合法拒绝（`invalid`），不做迁移。
 
 ## 项目管理与项目库
 
@@ -89,7 +80,7 @@ audible(s,u) = hasIcon(s) && !muted(s,u)
 
 - 项目库持久化在 `ib-composer:library:v1`，由项目列表与当前打开指针组成。创作内容仍以 `CycleComposition` 为唯一数据源；`title`、`versionId` 直接读作品，不在库里冗余。
 - `projectId` 是库层生成的稳定标识，不写进作品文件：导入单个 JSON 视为新项目、分配新 id；导出单个 JSON 不带 id，重新导入时是独立新项目。
-- 首次启动把旧单作品键 `ib-composer:project:v2` 的内容原样收进项目库的第一个项目，之后自动保存只写项目库。`ib-composer:project:v1` 旧谱保留，等用户显式导入。
+- 首次打开只读项目库 `ib-composer:library:v1`；没有任何已保存数据时是一个空项目（「未命名作品」），不预置示例内容，也不自动迁移旧的单作品 / 旧谱键。
 
 ### 项目生命周期
 
@@ -106,12 +97,26 @@ audible(s,u) = hasIcon(s) && !muted(s,u)
 
 - 自动保存只写**当前打开项目**，去抖后写入项目库；保存状态区分“保存中 / 已保存 / 保存失败”，失败保留内存草稿并允许导出。
 - 导出：当前项目导出单份 `.v2.json`；批量导出把整个库打包为一份多项目文件。
-- 导入：单个 `.v2.json` 作为新项目入库，不替换当前草稿；旧谱先展示迁移报告，接受后作为新项目入库；批量导入按逐个项目的报告汇总。未来 schemaVersion 或损坏 JSON 拒绝并保留原文件，不动项目库。
+- 导入：单个 `.v2.json` 作为新项目入库，不替换当前草稿；批量导入按逐个项目的报告汇总。缺少 `schemaVersion`、旧格式、未来 schemaVersion 或损坏 JSON 一律拒绝并保留原文件，不动项目库。
 
 ### 撤销与项目的关系
 
 - 撤销/重做栈按项目隔离：切换、新建、导入项目都重置栈，不跨项目串到别的作品。
 - 删除、排序等库操作不进入作品撤销栈，由库层单独提供撤销窗口。
+
+### 关键验收
+
+| 场景 | 应有结果 |
+| --- | --- |
+| 打开页面，项目面板列出所有项目 | 当前项目高亮，点击即切换并重置撤销栈 |
+| 新建项目 | 空作品入库并设为当前，沿用当前版本与校准，撤销栈清空 |
+| 重命名（内联编辑） | Enter/失焦保存、Esc 取消；列表与顶栏标题同步；当前项目重命名可撤销 |
+| 复制项目 | 深拷贝为新项目并设为当前，原件不变 |
+| 删除项目 | 从列表移除；删除当前项目后切到相邻项目，删空后显示空库 |
+| 上移/下移排序 | 只改顺序不改内容；刷新后顺序保持 |
+| 批量导出/导入 | 导出整个库为多项目文件；重新导入还原列表、顺序与当前指针；导入失败不动现有库 |
+| 刷新页面 | 项目列表、顺序、当前项目都从 `ib-composer:library:v1` 恢复 |
+| 首次打开（无任何数据） | 是一个空项目「未命名作品」，排列为空，不预置示例 |
 
 ## 关键验收与代码入口
 
@@ -123,7 +128,7 @@ audible(s,u) = hasIcon(s) && !muted(s,u)
 | 角色 2 在 1–4 秒静音，角色 1 在 2–3 秒突出 | 突出结束后角色 2 仍静音至 4 秒 |
 | 角色 1 独奏 | 独奏区间内只有角色 1 可听，区间结束恢复；独奏用原生 SOLO、突出用静音掩码 |
 | 复制、展开重复、撤销、JSON 往返 | 内容独立、顺序和时长正确；同时结束/开始的区间无瞬时漏音 |
-| 无冲突旧谱与 brazil-one.json | 前者保持声音语义；后者检查并给迁移或阻塞报告，不预设无损通过 |
+| brazil-one.json（v2 示例） | 能导入为 v2 作品并正常编译/播放 |
 | 存储失败、损坏或未来版本 JSON | 草稿保留，错误明确 |
 
-类型与求值：[cycle-project.ts](../packages/shared/src/cycle-project.ts)；编辑：[cycle-edits.ts](../packages/shared/src/cycle-edits.ts)；逻辑编译：[cycle-compile.ts](../packages/shared/src/cycle-compile.ts)；持久化：[serialize.ts](../packages/shared/src/serialize.ts)、[migration.ts](../packages/shared/src/migration.ts)、[useCycleProject.ts](../packages/host/src/app/useCycleProject.ts)。
+类型与求值：[cycle-project.ts](../packages/shared/src/cycle-project.ts)；编辑：[cycle-edits.ts](../packages/shared/src/cycle-edits.ts)；逻辑编译：[cycle-compile.ts](../packages/shared/src/cycle-compile.ts)；持久化：[serialize.ts](../packages/shared/src/serialize.ts)、[useCycleProject.ts](../packages/host/src/app/useCycleProject.ts)。

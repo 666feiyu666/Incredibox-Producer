@@ -81,19 +81,21 @@ export function compileProject(
 
 function actionOrder(action: ActionType): number {
   switch (action) {
-    case 'CLEAR':
-      return 0;
-    case 'EQUIP':
-      return 1;
-    case 'UNMUTE':
-      return 2;
-    case 'MUTE':
-      return 3;
-    case 'SOLO':
-      return 4;
-    case 'UNSOLO':
-      return 5;
+    // BONUS 最先：bonus 点击依赖「当前音色组合」，必须在同位置的换装/撤下之前触发，
+    // 否则组合已被改写，游戏不会弹跳 bonus 按钮。
     case 'BONUS':
+      return 0;
+    case 'CLEAR':
+      return 1;
+    case 'EQUIP':
+      return 2;
+    case 'UNMUTE':
+      return 3;
+    case 'MUTE':
+      return 4;
+    case 'SOLO':
+      return 5;
+    case 'UNSOLO':
       return 6;
     default:
       return 7;

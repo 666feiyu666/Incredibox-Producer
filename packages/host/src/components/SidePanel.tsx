@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   type LogEntry,
   type ProbeReport,
@@ -5,10 +6,12 @@ import {
   type GuestInfo,
 } from '@ic/shared';
 import { Badge, Button, Field, NumberInput, Panel, Select, TextInput, cx } from './ui.tsx';
+import { type ProjectSummary } from '../app/useCycleProject.ts';
 
-export type SideTab = 'inspect' | 'settings' | 'log' | 'probe';
+export type SideTab = 'projects' | 'inspect' | 'settings' | 'log' | 'probe';
 
 const TABS: Array<{ id: SideTab; label: string }> = [
+  { id: 'projects', label: '项目' },
   { id: 'inspect', label: '检视' },
   { id: 'settings', label: '校准' },
   { id: 'log', label: '日志' },
@@ -43,6 +46,99 @@ export function SidePanel({
       </div>
       <div className="min-h-0 flex-1">{children}</div>
     </div>
+  );
+}
+
+export function ProjectsPanel({
+  projects,
+  currentProjectId,
+  onCreate,
+  onOpen,
+  onDelete,
+  onDuplicate,
+  onRename,
+  onReorder,
+  onExportLibrary,
+  onImportLibrary,
+}: {
+  projects: ProjectSummary[];
+  currentProjectId: string | null;
+  onCreate: () => void;
+  onOpen: (id: string) => void;
+  onDelete: (id: string) => void;
+  onDuplicate: (id: string) => void;
+  onRename: (id: string, title: string) => void;
+  onReorder: (from: number, to: number) => void;
+  onExportLibrary: () => void;
+  onImportLibrary: () => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const commitRename = (id: string) => {
+    const title = draft.trim();
+    if (title) onRename(id, title);
+    setEditing(null);
+  };
+  return (
+    <Panel
+      title={`项目库 · ${projects.length}`}
+      bodyClassName="overflow-auto p-2"
+      actions={
+        <Button className="px-1.5 py-0.5 text-[10px]" onClick={onCreate}>
+          ＋ 新建
+        </Button>
+      }
+    >
+      <div className="space-y-1">
+        {projects.map((p, index) => (
+          <div
+            key={p.projectId}
+            className={cx(
+              'flex items-center gap-1 rounded px-1.5 py-1',
+              p.projectId === currentProjectId ? 'bg-cyan-500/15' : 'bg-slate-800/40',
+            )}
+          >
+            {editing === p.projectId ? (
+              <input
+                autoFocus
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={() => commitRename(p.projectId)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitRename(p.projectId);
+                  if (e.key === 'Escape') setEditing(null);
+                }}
+                className="min-w-0 flex-1 rounded border border-slate-600 bg-slate-950 px-1 py-0.5 text-[11px] text-slate-100"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpen(p.projectId)}
+                className="min-w-0 flex-1 truncate text-left text-[11px] text-slate-200"
+                title={`${p.title}（${p.versionId}）`}
+              >
+                {p.title || '未命名作品'}
+              </button>
+            )}
+            <Badge tone="slate">{p.versionId.replace(/^V\d+_/, '')}</Badge>
+            <button type="button" title="上移" onClick={() => onReorder(index, index - 1)} className="text-[10px] text-slate-500 hover:text-slate-200">↑</button>
+            <button type="button" title="下移" onClick={() => onReorder(index, index + 1)} className="text-[10px] text-slate-500 hover:text-slate-200">↓</button>
+            <button type="button" title="改名" onClick={() => { setEditing(p.projectId); setDraft(p.title); }} className="text-[10px] text-slate-500 hover:text-slate-200">✎</button>
+            <button type="button" title="复制" onClick={() => onDuplicate(p.projectId)} className="text-[10px] text-slate-500 hover:text-slate-200">⧉</button>
+            <button type="button" title="删除" onClick={() => onDelete(p.projectId)} className="text-[10px] text-slate-500 hover:text-rose-300">×</button>
+          </div>
+        ))}
+        {projects.length === 0 && <div className="text-[11px] text-slate-600">还没有项目，点「＋ 新建」创建第一份作品</div>}
+      </div>
+      <div className="mt-2 flex gap-1 border-t border-slate-800 pt-2">
+        <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" onClick={onExportLibrary}>
+          ⇧ 导出整库
+        </Button>
+        <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" onClick={onImportLibrary}>
+          ⇩ 导入整库
+        </Button>
+      </div>
+    </Panel>
   );
 }
 

@@ -63,21 +63,14 @@ export type CompositionParseResult =
   | { ok: true; project: CycleComposition }
   | {
       ok: false;
-      /** legacy = 旧格式（需显式迁移）；future-version = 未知更高版本（保留原文件）；invalid = 内容不合法 */
-      kind: 'legacy' | 'future-version' | 'invalid' | 'unreadable';
+      /** future-version = 未知更高版本（保留原文件）；invalid = 内容不合法；unreadable = 无法解析 */
+      kind: 'future-version' | 'invalid' | 'unreadable';
       message: string;
       issues: ValidationIssue[];
     };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** 是否看起来是旧的 CompositionProject（v1：有 events、没有 schemaVersion） */
-export function looksLikeLegacyProject(raw: unknown): boolean {
-  if (!isRecord(raw)) return false;
-  if (raw.schemaVersion !== undefined) return false;
-  return Array.isArray(raw.events) || typeof raw.totalBars === 'number';
 }
 
 /**
@@ -114,15 +107,7 @@ export function parseComposition(raw: unknown): CompositionParseResult {
       };
     }
   } else {
-    if (looksLikeLegacyProject(raw)) {
-      return {
-        ok: false,
-        kind: 'legacy',
-        message: '这是旧格式乐谱（v1）：需要显式迁移，不能直接交给宽松解析器静默修复',
-        issues: [],
-      };
-    }
-    return { ok: false, kind: 'invalid', message: '缺少 schemaVersion，且不是已知的旧格式', issues: [] };
+    return { ok: false, kind: 'invalid', message: '缺少 schemaVersion：不是当前格式的作品', issues: [] };
   }
 
   const issues: ValidationIssue[] = [];
