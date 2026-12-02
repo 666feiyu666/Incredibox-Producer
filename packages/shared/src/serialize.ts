@@ -7,6 +7,7 @@ import {
   type CycleSlot,
   type CycleSlotMode,
   type FocusRange,
+  type SoloRange,
   type ValidationIssue,
 } from './cycle-project.ts';
 
@@ -41,6 +42,11 @@ export function serializeComposition(project: CycleComposition): string {
           muteRanges: slot.muteRanges.map((range) => ({ start: range.start, end: range.end })),
         })),
         focusRanges: clip.focusRanges.map((range) => ({
+          start: range.start,
+          end: range.end,
+          slotIndex: range.slotIndex,
+        })),
+        soloRanges: clip.soloRanges.map((range) => ({
           start: range.start,
           end: range.end,
           slotIndex: range.slotIndex,
@@ -196,7 +202,24 @@ export function parseComposition(raw: unknown): CompositionParseResult {
       focusRanges.push({ start: rawRange.start, end: rawRange.end, slotIndex: rawRange.slotIndex });
     }
 
-    clips.push({ id: rawClip.id, name: rawClip.name, repeat: rawClip.repeat, slots, focusRanges });
+    // soloRanges 是后加字段：旧作品没有时按空数组处理（向后兼容）
+    const soloRanges: SoloRange[] = [];
+    if (rawClip.soloRanges !== undefined) {
+      if (!Array.isArray(rawClip.soloRanges)) return fail('solo-shape', `片段 ${rawClip.id} 的 soloRanges 必须是数组`);
+      for (const rawRange of rawClip.soloRanges) {
+        if (
+          !isRecord(rawRange) ||
+          typeof rawRange.start !== 'number' ||
+          typeof rawRange.end !== 'number' ||
+          typeof rawRange.slotIndex !== 'number'
+        ) {
+          return fail('solo-bounds', `片段 ${rawClip.id} 的独奏区间格式非法`);
+        }
+        soloRanges.push({ start: rawRange.start, end: rawRange.end, slotIndex: rawRange.slotIndex });
+      }
+    }
+
+    clips.push({ id: rawClip.id, name: rawClip.name, repeat: rawClip.repeat, slots, focusRanges, soloRanges });
   }
 
   const project: CycleComposition = {

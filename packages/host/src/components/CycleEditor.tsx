@@ -13,15 +13,16 @@ import {
   type CycleRange,
   type CycleSlotMode,
   type FocusRange,
+  type SoloRange,
   type ValidationIssue,
 } from '@ic/shared';
 import { Badge, Button, Panel, Select, cx } from './ui.tsx';
 import { ClipMetaLine } from './Arrangement.tsx';
 
-export type EditorTool = 'select' | 'mute' | 'focus';
+export type EditorTool = 'select' | 'mute' | 'focus' | 'solo';
 
 interface DragState {
-  target: 'mute' | 'focus';
+  target: 'mute' | 'focus' | 'solo';
   mode: 'create' | 'move' | 'start' | 'end';
   /** 静音拖动的目标槽位 */
   slotIndex: number;
@@ -43,6 +44,7 @@ export interface CycleEditorProps {
   onSetSlotMode: (slotIndex: number, mode: CycleSlotMode, iconId?: number | null) => void;
   onSetMutes: (slotIndex: number, ranges: CycleRange[]) => void;
   onSetFocus: (ranges: FocusRange[]) => void;
+  onSetSolo: (ranges: SoloRange[]) => void;
   issues: ValidationIssue[];
 }
 
@@ -62,15 +64,17 @@ export function CycleEditor({
   onSetSlotMode,
   onSetMutes,
   onSetFocus,
+  onSetSolo,
   issues,
 }: CycleEditorProps) {
   const [selectedSlot, setSelectedSlot] = useState(0);
-  const [selection, setSelection] = useState<{ target: 'mute' | 'focus'; slotIndex: number; index: number } | null>(
+  const [selection, setSelection] = useState<{ target: 'mute' | 'focus' | 'solo'; slotIndex: number; index: number } | null>(
     null,
   );
   const [drag, setDrag] = useState<DragState | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const focusLane = useRef<HTMLDivElement | null>(null);
+  const soloLane = useRef<HTMLDivElement | null>(null);
   const slotLanes = useRef<Map<number, HTMLDivElement | null>>(new Map());
 
   const snapStep = durationSec ? Math.max(1, Math.round((DEFAULT_SNAP_SEC / durationSec) * CYCLE_UNITS)) : 10;
@@ -129,10 +133,14 @@ export function CycleEditor({
       if (drag.mode === 'create') {
         setSelection(null);
       }
-    } else {
+    } else if (drag.target === 'focus') {
       const kept = clip.focusRanges.filter((_, i) => i !== drag.index);
       const slotIndex = clip.focusRanges[drag.index]?.slotIndex ?? selectedSlot;
       onSetFocus([...kept, { ...range, slotIndex }]);
+    } else {
+      const kept = clip.soloRanges.filter((_, i) => i !== drag.index);
+      const slotIndex = clip.soloRanges[drag.index]?.slotIndex ?? selectedSlot;
+      onSetSolo([...kept, { ...range, slotIndex }]);
     }
     setDrag(null);
   };
@@ -154,13 +162,22 @@ export function CycleEditor({
     return preview ? [...kept, { ...preview, slotIndex }] : kept;
   };
 
+  const soloRanges = (): SoloRange[] => {
+    if (!drag || drag.target !== 'solo') return clip.soloRanges;
+    const preview = previewRange(drag);
+    const kept = clip.soloRanges.filter((_, i) => i !== drag.index);
+    const slotIndex = clip.soloRanges[drag.index]?.slotIndex ?? selectedSlot;
+    return preview ? [...kept, { ...preview, slotIndex }] : kept;
+  };
+
   const selectedRange: CycleRange | null = useMemo(() => {
     if (!selection) return null;
     if (selection.target === 'mute') {
       const slot = slotOf(clip, selection.slotIndex);
       return slot?.muteRanges[selection.index] ?? null;
     }
-    return clip.focusRanges[selection.index] ?? null;
+    if (selection.target === 'focus') return clip.focusRanges[selection.index] ?? null;
+    return clip.soloRanges[selection.index] ?? null;
   }, [clip, selection]);
 
   const commitSeconds = (edge: 'start' | 'end', raw: string) => {
@@ -200,7 +217,11 @@ export function CycleEditor({
       );
       return;
     }
-    onSetFocus(clip.focusRanges.map((range, i) => (i === selection.index ? { ...next, slotIndex: range.slotIndex } : range)));
+    if (selection.target === 'focus') {
+      onSetFocus(clip.focusRanges.map((range, i) => (i === selection.index ? { ...next, slotIndex: range.slotIndex } : range)));
+      return;
+    }
+    onSetSolo(clip.soloRanges.map((range, i) => (i === selection.index ? { ...next, slotIndex: range.slotIndex } : range)));
   };
 
   const deleteSelected = () => {
@@ -212,8 +233,10 @@ export function CycleEditor({
         selection.slotIndex,
         slot.muteRanges.filter((_, i) => i !== selection.index),
       );
-    } else {
+    } else if (selection.target === 'focus') {
       onSetFocus(clip.focusRanges.filter((_, i) => i !== selection.index));
+    } else {
+      onSetSolo(clip.soloRanges.filter((_, i) => i !== selection.index));
     }
     setSelection(null);
   };
@@ -223,9 +246,14 @@ export function CycleEditor({
     setSelection(null);
   };
 
+  const removeSolo = (index: number) => {
+    onSetSolo(clip.soloRanges.filter((_, i) => i !== index));
+    setSelection(null);
+  };
+
   const ticks = [0, 0.25, 0.5, 0.75, 1];
 
-  const startDragOnLane = (target: 'mute' | 'focus', slotIndex: number) => (event: React.PointerEvent<HTMLDivElement>) => {
+  const startDragOnLane = (target: 'mute' | 'focus' | 'solo', slotIndex: number) => (event: React.PointerEvent<HTMLDivElement>) => {
     event.stopPropagation();
     const el = event.currentTarget;
     el.setPointerCapture(event.pointerId);
@@ -235,11 +263,11 @@ export function CycleEditor({
       setSelectedSlot(slotIndex);
       return;
     }
-    if (target === 'focus') {
+    if (target === 'focus' || target === 'solo') {
       setSelectedSlot(slotIndex);
       const slot = slotOf(clip, slotIndex);
       if (!slot || slot.mode === 'clear') {
-        setHint('突出需要先给该槽位选择音色（或设为沿用）');
+        setHint(target === 'focus' ? '突出需要先给该槽位选择音色（或设为沿用）' : '独奏需要先给该槽位选择音色（或设为沿用）');
         return;
       }
     }
@@ -247,11 +275,17 @@ export function CycleEditor({
   };
 
   const startDragOnRange =
-    (target: 'mute' | 'focus', slotIndex: number, index: number, mode: 'move' | 'start' | 'end') =>
+    (target: 'mute' | 'focus' | 'solo', slotIndex: number, index: number, mode: 'move' | 'start' | 'end') =>
     (event: React.PointerEvent<HTMLDivElement>) => {
       event.stopPropagation();
-      const el = target === 'mute' ? slotLanes.current.get(slotIndex) : focusLane.current;
-      const range = target === 'mute' ? slotOf(clip, slotIndex)?.muteRanges[index] : clip.focusRanges[index];
+      const el =
+        target === 'mute' ? slotLanes.current.get(slotIndex) : target === 'focus' ? focusLane.current : soloLane.current;
+      const range =
+        target === 'mute'
+          ? slotOf(clip, slotIndex)?.muteRanges[index]
+          : target === 'focus'
+            ? clip.focusRanges[index]
+            : clip.soloRanges[index];
       if (!range) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       setSelection({ target, slotIndex, index });
@@ -270,7 +304,12 @@ export function CycleEditor({
   const moveDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!drag) return;
     event.stopPropagation();
-    const el = drag.target === 'mute' ? slotLanes.current.get(drag.slotIndex) : focusLane.current;
+    const el =
+      drag.target === 'mute'
+        ? slotLanes.current.get(drag.slotIndex)
+        : drag.target === 'focus'
+          ? focusLane.current
+          : soloLane.current;
     setDrag({ ...drag, unit: unitFromPointer(event, el ?? null) });
   };
 
@@ -298,6 +337,7 @@ export function CycleEditor({
               { id: 'select', label: '选择' },
               { id: 'mute', label: '静音' },
               { id: 'focus', label: '突出' },
+              { id: 'solo', label: '独奏' },
             ] as Array<{ id: EditorTool; label: string }>
           ).map((item) => (
             <Button
@@ -496,6 +536,54 @@ export function CycleEditor({
             </Button>
           )}
         </div>
+
+        {/* 独奏轨道 */}
+        <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/40 px-1.5 py-1">
+          <div className="w-[196px] shrink-0 text-[10px] text-slate-400">
+            独奏（槽位 {selectedSlot + 1}）
+            {clip.soloRanges.length > 0 && <span className="ml-1 text-slate-600">· {clip.soloRanges.length} 段</span>}
+          </div>
+          <div
+            ref={soloLane}
+            onPointerDown={startDragOnLane('solo', selectedSlot)}
+            onPointerMove={drag?.target === 'solo' ? moveDrag : undefined}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            className={cx('relative flex-1 cursor-crosshair overflow-hidden rounded bg-slate-800/40', LANE_HEIGHT)}
+          >
+            {soloRanges().map((range, index) => (
+              <div
+                key={`${range.start}-${range.end}-${range.slotIndex}-${index}`}
+                onPointerDown={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const offset = (event.clientX - rect.left) / Math.max(1, rect.width);
+                  const mode = offset < 0.22 ? 'start' : offset > 0.78 ? 'end' : 'move';
+                  startDragOnRange('solo', range.slotIndex, index, mode)(event);
+                }}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                className={cx(
+                  'absolute top-0 z-10 flex items-center justify-center border border-fuchsia-500/60 bg-fuchsia-500/30 text-[9px] text-fuchsia-100',
+                  LANE_HEIGHT,
+                  selection?.target === 'solo' && selection.index === index && 'ring-1 ring-fuchsia-300',
+                )}
+                style={{
+                  left: `${(range.start / CYCLE_UNITS) * 100}%`,
+                  width: `${((range.end - range.start) / CYCLE_UNITS) * 100}%`,
+                }}
+                title={`独奏槽位 ${range.slotIndex + 1} · ${formatRangeLabel(range, durationSec)}`}
+              >
+                <span className="pointer-events-none truncate px-1">S{range.slotIndex + 1}</span>
+              </div>
+            ))}
+          </div>
+          {selection?.target === 'solo' && (
+            <Button variant="ghost" className="px-1 py-0.5 text-[10px]" onClick={() => removeSolo(selection.index)}>
+              删除
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* 选区数值编辑 */}
@@ -503,7 +591,12 @@ export function CycleEditor({
         {selection && selectedRange ? (
           <div className="flex flex-wrap items-center gap-2">
             <span>
-              {selection.target === 'mute' ? `静音 · 槽位 ${selection.slotIndex + 1}` : '突出'} 选区
+              {selection.target === 'mute'
+                ? `静音 · 槽位 ${selection.slotIndex + 1}`
+                : selection.target === 'focus'
+                  ? '突出'
+                  : '独奏'}{' '}
+              选区
             </span>
             <label className="flex items-center gap-1">
               开始
@@ -546,9 +639,11 @@ export function CycleEditor({
           <span>
             {tool === 'focus'
               ? `突出工具：在「突出」轨道上拖出区间（目标 = 当前槽位 ${selectedSlot + 1}）`
-              : tool === 'mute'
-                ? '静音工具：在角色行上拖出区间；拖边缘调整，拖中间移动'
-                : '选择工具：点击区间查看/编辑数值（单击只选择，不会改动内容）'}
+              : tool === 'solo'
+                ? `独奏工具：在「独奏」轨道上拖出区间（目标 = 当前槽位 ${selectedSlot + 1}）`
+                : tool === 'mute'
+                  ? '静音工具：在角色行上拖出区间；拖边缘调整，拖中间移动'
+                  : '选择工具：点击区间查看/编辑数值（单击只选择，不会改动内容）'}
           </span>
         )}
         {hint && <span className="ml-2 text-amber-400">{hint}</span>}

@@ -1,19 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  addProject,
   adoptReferenceDuration,
   cloneComposition,
   emptyClip,
   emptyComposition,
+  getCurrentProject,
+  getProject,
+  libraryFromComposition,
   migrateLegacyProject,
   parseComposition,
+  parseLibrary,
+  removeProject as removeProjectRecord,
+  renameProject as renameProjectRecord,
+  reorderProjects as reorderProjectRecords,
+  duplicateProject as duplicateProjectRecord,
+  serializeLibrary,
   serializeComposition,
+  setCurrentProject,
+  setTitle,
+  updateProject,
   type CycleComposition,
   type MigrationReport,
+  type ProjectLibrary,
 } from '@ic/shared';
 
-/** v2 作品 key；v1 数据原样保留，绝不覆盖 */
+/** v2 单作品 key（首次启动迁移源）；v1 数据原样保留，绝不覆盖 */
 export const V2_KEY = 'ib-composer:project:v2';
 export const V1_KEY = 'ib-composer:project:v1';
+/** 项目库 key：多作品的容器 */
+export const LIBRARY_KEY = 'ib-composer:library:v1';
 const HISTORY_LIMIT = 120;
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
@@ -23,6 +39,13 @@ export interface ImportOutcome {
   message: string;
   /** 需要用户检查并接受的旧谱迁移报告 */
   migration?: MigrationReport;
+}
+
+export interface ProjectSummary {
+  projectId: string;
+  title: string;
+  versionId: string;
+  updatedAt: number;
 }
 
 /** 首次打开时的示例作品：§8.1 的最小验收安排 A → B → C */
@@ -51,44 +74,64 @@ function demoComposition(): CycleComposition {
   return { ...project, clips: [a, b, c] };
 }
 
+function demoLibrary(): ProjectLibrary {
+  return libraryFromComposition(demoComposition()).library;
+}
+
 interface LoadResult {
-  project: CycleComposition;
+  library: ProjectLibrary;
   pendingMigration: MigrationReport | null;
   loadError: string | null;
 }
 
 function loadInitial(): LoadResult {
+  // 1. 优先读项目库
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(V2_KEY);
+    raw = localStorage.getItem(LIBRARY_KEY);
   } catch {
     raw = null;
   }
   if (raw) {
-    let parsedJson: unknown;
+    let parsed: unknown;
     try {
-      parsedJson = JSON.parse(raw);
+      parsed = JSON.parse(raw);
     } catch (err) {
-      // 损坏的 JSON：不覆盖原文件，也不退回空作品
       return {
-        project: demoComposition(),
+        library: demoLibrary(),
         pendingMigration: null,
-        loadError: `已保存的作品无法解析（${String(err)}）：原文件保留在 ${V2_KEY}`,
+        loadError: `已保存的项目库无法解析（${String(err)}）：原文件保留在 ${LIBRARY_KEY}`,
       };
     }
-    const result = parseComposition(parsedJson);
-    if (result.ok) return { project: result.project, pendingMigration: null, loadError: null };
-    if (result.kind === 'legacy') {
-      const report = migrateLegacyProject(parsedJson);
-      return { project: report.project, pendingMigration: report, loadError: null };
-    }
-    return {
-      project: demoComposition(),
-      pendingMigration: null,
-      loadError: `${result.message}（原文件保留在 ${V2_KEY}，未被覆盖）`,
-    };
+    const result = parseLibrary(parsed);
+    if (result.ok) return { library: result.library, pendingMigration: null, loadError: null };
+    return { library: demoLibrary(), pendingMigration: null, loadError: `${result.message}（原文件保留在 ${LIBRARY_KEY}）` };
   }
 
+  // 2. 从旧单作品 key 迁移成项目库的第一个项目
+  let single: string | null = null;
+  try {
+    single = localStorage.getItem(V2_KEY);
+  } catch {
+    single = null;
+  }
+  if (single) {
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(single);
+    } catch (err) {
+      return { library: demoLibrary(), pendingMigration: null, loadError: `已保存的作品无法解析（${String(err)}）：原文件保留在 ${V2_KEY}` };
+    }
+    const result = parseComposition(parsedJson);
+    if (result.ok) return { library: libraryFromComposition(result.project).library, pendingMigration: null, loadError: null };
+    if (result.kind === 'legacy') {
+      const report = migrateLegacyProject(parsedJson);
+      return { library: libraryFromComposition(report.project).library, pendingMigration: report, loadError: null };
+    }
+    return { library: demoLibrary(), pendingMigration: null, loadError: `${result.message}（原文件保留在 ${V2_KEY}，未被覆盖）` };
+  }
+
+  // 3. v1 旧谱
   let legacy: string | null = null;
   try {
     legacy = localStorage.getItem(V1_KEY);
@@ -98,17 +141,20 @@ function loadInitial(): LoadResult {
   if (legacy) {
     try {
       const report = migrateLegacyProject(JSON.parse(legacy));
-      return { project: report.project, pendingMigration: report, loadError: null };
+      return { library: libraryFromComposition(report.project).library, pendingMigration: report, loadError: null };
     } catch (err) {
-      return { project: demoComposition(), pendingMigration: null, loadError: `旧谱读取失败：${String(err)}` };
+      return { library: demoLibrary(), pendingMigration: null, loadError: `旧谱读取失败：${String(err)}` };
     }
   }
 
-  return { project: demoComposition(), pendingMigration: null, loadError: null };
+  return { library: demoLibrary(), pendingMigration: null, loadError: null };
 }
 
 export interface CycleProjectStore {
   project: CycleComposition;
+  /** 项目库列表（当前项目的标题取实时草稿） */
+  projects: ProjectSummary[];
+  currentProjectId: string | null;
   /** 以「一次用户动作」为粒度记录历史 */
   update: (updater: (project: CycleComposition) => CycleComposition, label?: string) => void;
   commit: (next: CycleComposition, label: string) => void;
@@ -129,21 +175,34 @@ export interface CycleProjectStore {
   exportJson: () => void;
   /** 采用实测/手填的循环时长（保留区间相对位置） */
   adoptDuration: (durationSec: number, source?: 'measured' | 'manual') => void;
+  /** 项目库操作 */
+  createProject: () => void;
+  openProject: (projectId: string) => void;
+  deleteProject: (projectId: string) => void;
+  duplicateProject: (projectId: string) => void;
+  reorderProjects: (fromIndex: number, toIndex: number) => void;
+  renameProject: (projectId: string, title: string) => void;
 }
 
 export function useCycleProject(): CycleProjectStore {
   const [initial] = useState<LoadResult>(loadInitial);
-  const [stack, setStack] = useState<{ items: CycleComposition[]; index: number; labels: string[] }>(() => ({
-    items: [initial.project],
-    index: 0,
-    labels: ['初始'],
-  }));
+  const [library, setLibrary] = useState<ProjectLibrary>(initial.library);
+  const [stack, setStack] = useState<{ items: CycleComposition[]; index: number; labels: string[] }>(() => {
+    const current = getCurrentProject(initial.library);
+    return { items: [current?.composition ?? emptyComposition()], index: 0, labels: ['初始'] };
+  });
   const [pendingMigration, setPendingMigration] = useState<MigrationReport | null>(initial.pendingMigration);
   const [loadError, setLoadError] = useState<string | null>(initial.loadError);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const project = stack.items[stack.index] ?? emptyComposition();
+
+  // 供事件回调读取最新值，避免嵌套 setState
+  const libraryRef = useRef(library);
+  libraryRef.current = library;
+  const projectRef = useRef(project);
+  projectRef.current = project;
 
   const commit = useCallback((next: CycleComposition, label: string) => {
     setStack((prev) => {
@@ -192,6 +251,12 @@ export function useCycleProject(): CycleProjectStore {
     setStack((prev) => (prev.index < prev.items.length - 1 ? { ...prev, index: prev.index + 1 } : prev));
   }, []);
 
+  // 切换项目前，把当前编辑写回库
+  const syncCurrent = useCallback((lib: ProjectLibrary): ProjectLibrary => {
+    const currentId = lib.currentProjectId;
+    return currentId ? updateProject(lib, currentId, projectRef.current) : lib;
+  }, []);
+
   // ---- 自动保存：迁移未确认前不落盘，避免覆盖旧备份 ----
   const timer = useRef<number | null>(null);
   useEffect(() => {
@@ -202,15 +267,22 @@ export function useCycleProject(): CycleProjectStore {
     setSaveState('saving');
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
+      const lib = libraryRef.current;
+      const currentId = lib.currentProjectId;
+      if (!currentId) {
+        setSaveState('idle');
+        return;
+      }
+      const next = updateProject(lib, currentId, projectRef.current);
       try {
-        localStorage.setItem(V2_KEY, serializeComposition(project));
+        localStorage.setItem(LIBRARY_KEY, serializeLibrary(next));
         setSaveState('saved');
         setSaveError(null);
       } catch (err) {
-        // 写入失败绝不宣称已保存：保留内存草稿，界面提供 JSON 导出
         setSaveState('failed');
         setSaveError(`保存失败：${String(err)}（草稿仍在内存里，请用「导出 JSON」备份）`);
       }
+      setLibrary(next);
     }, 400);
     return () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -218,22 +290,34 @@ export function useCycleProject(): CycleProjectStore {
   }, [project, pendingMigration]);
 
   const acceptMigration = useCallback(() => {
+    const report = pendingMigration;
     setPendingMigration(null);
     setLoadError(null);
+    if (!report) return;
+    // 旧谱作为新项目入库，而不是替换当前草稿
+    const { library: withProject, projectId } = addProject(libraryRef.current, report.project);
+    setLibrary(withProject);
+    setStack({ items: [getProject(withProject, projectId)!.composition], index: 0, labels: ['接受迁移'] });
     try {
-      localStorage.setItem(V2_KEY, serializeComposition(project));
+      localStorage.setItem(LIBRARY_KEY, serializeLibrary(withProject));
       setSaveState('saved');
     } catch (err) {
       setSaveState('failed');
       setSaveError(`保存失败：${String(err)}（草稿仍在内存里，请用「导出 JSON」备份）`);
     }
-  }, [project]);
+  }, [pendingMigration]);
 
   const dismissMigration = useCallback(() => {
     setPendingMigration(null);
-    // 放弃后回到一份空作品：旧数据仍留在 v1 键，绝不把「未接受的迁移预览」当作作品落盘
-    setStack({ items: [emptyComposition()], index: 0, labels: ['初始'] });
-    setLoadError('已放弃旧谱迁移：旧数据仍保留在 ib-composer:project:v1，可随时重新导入');
+    // 放弃后回到一份空项目：旧数据仍留在旧 key，绝不把「未接受的迁移预览」当作项目落盘
+    const empty = emptyComposition();
+    const { library: fresh, projectId } = addProject(
+      { schemaVersion: 1, projects: [], currentProjectId: null },
+      empty,
+    );
+    setLibrary(fresh);
+    setStack({ items: [getProject(fresh, projectId)!.composition], index: 0, labels: ['初始'] });
+    setLoadError('已放弃旧谱迁移：旧数据仍保留在旧 key，可随时重新导入');
   }, []);
 
   const exportJson = useCallback(() => {
@@ -257,14 +341,15 @@ export function useCycleProject(): CycleProjectStore {
     }
     const result = parseComposition(parsed);
     if (result.ok) {
-      commit(result.project, '导入作品');
+      // 导入作为新项目入库，不替换当前草稿
+      const { library: withProject, projectId } = addProject(libraryRef.current, result.project);
+      setLibrary(withProject);
+      setStack({ items: [getProject(withProject, projectId)!.composition], index: 0, labels: ['导入作品'] });
       return { ok: true, message: `已导入「${result.project.title}」` };
     }
     if (result.kind === 'legacy') {
       const report = migrateLegacyProject(parsed);
       setPendingMigration(report);
-      // 预览也要进入草稿，否则「接受迁移」会保存成当前草稿而不是迁移结果
-      setStack({ items: [report.project], index: 0, labels: ['初始'] });
       return {
         ok: false,
         message: report.blocking
@@ -274,7 +359,7 @@ export function useCycleProject(): CycleProjectStore {
       };
     }
     return { ok: false, message: result.message };
-  }, [commit]);
+  }, []);
 
   const adoptDuration = useCallback(
     (durationSec: number, source: 'measured' | 'manual' = 'manual') => {
@@ -283,9 +368,78 @@ export function useCycleProject(): CycleProjectStore {
     [update],
   );
 
+  // ---- 项目库操作 ----
+  const createProject = useCallback(() => {
+    const synced = syncCurrent(libraryRef.current);
+    const next = addProject(synced, emptyComposition({ versionId: projectRef.current.versionId, timing: projectRef.current.timing }));
+    setLibrary(next.library);
+    setStack({ items: [getProject(next.library, next.projectId)!.composition], index: 0, labels: ['新建项目'] });
+  }, [syncCurrent]);
+
+  const openProject = useCallback(
+    (projectId: string) => {
+      if (projectId === libraryRef.current.currentProjectId) return;
+      const synced = syncCurrent(libraryRef.current);
+      const target = getProject(synced, projectId);
+      if (!target) return;
+      setLibrary(setCurrentProject(synced, projectId));
+      setStack({ items: [target.composition], index: 0, labels: ['打开项目'] });
+    },
+    [syncCurrent],
+  );
+
+  const deleteProject = useCallback((projectId: string) => {
+    const lib = libraryRef.current;
+    const synced = lib.currentProjectId && lib.currentProjectId !== projectId ? syncCurrent(lib) : lib;
+    const next = removeProjectRecord(synced, projectId);
+    setLibrary(next);
+    if (next.currentProjectId !== lib.currentProjectId) {
+      const target = getCurrentProject(next);
+      setStack({ items: [target?.composition ?? emptyComposition()], index: 0, labels: ['删除项目'] });
+    }
+  }, [syncCurrent]);
+
+  const duplicateProjectCb = useCallback((projectId: string) => {
+    const synced = syncCurrent(libraryRef.current);
+    const { library: next, projectId: newId } = duplicateProjectRecord(synced, projectId);
+    if (newId === projectId) return;
+    setLibrary(next);
+    setStack({ items: [getProject(next, newId)!.composition], index: 0, labels: ['复制项目'] });
+  }, [syncCurrent]);
+
+  const reorderProjectsCb = useCallback((fromIndex: number, toIndex: number) => {
+    setLibrary((prev) => reorderProjectRecords(prev, fromIndex, toIndex));
+  }, []);
+
+  const renameProject = useCallback(
+    (projectId: string, title: string) => {
+      if (projectId === libraryRef.current.currentProjectId) {
+        update((p) => setTitle(p, title), '改名');
+        return;
+      }
+      setLibrary((prev) => renameProjectRecord(prev, projectId, title));
+    },
+    [update],
+  );
+
+  const projects = useMemo<ProjectSummary[]>(() => {
+    return library.projects.map((p) => {
+      const isCurrent = p.projectId === library.currentProjectId;
+      const composition = isCurrent ? project : p.composition;
+      return {
+        projectId: p.projectId,
+        title: composition.title,
+        versionId: composition.versionId,
+        updatedAt: p.updatedAt,
+      };
+    });
+  }, [library, project]);
+
   return useMemo(
     () => ({
       project,
+      projects,
+      currentProjectId: library.currentProjectId,
       update,
       commit,
       replace,
@@ -304,9 +458,17 @@ export function useCycleProject(): CycleProjectStore {
       importFromFile,
       exportJson,
       adoptDuration,
+      createProject,
+      openProject,
+      deleteProject,
+      duplicateProject: duplicateProjectCb,
+      reorderProjects: reorderProjectsCb,
+      renameProject,
     }),
     [
       project,
+      projects,
+      library.currentProjectId,
       update,
       commit,
       replace,
@@ -322,6 +484,12 @@ export function useCycleProject(): CycleProjectStore {
       importFromFile,
       exportJson,
       adoptDuration,
+      createProject,
+      openProject,
+      deleteProject,
+      duplicateProjectCb,
+      reorderProjectsCb,
+      renameProject,
     ],
   );
 }

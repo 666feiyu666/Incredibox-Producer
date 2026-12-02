@@ -20,6 +20,7 @@ import {
   setFocusRanges,
   setSlotMode,
   setSlotMuteRanges,
+  setSoloRanges,
   setTitle,
   setVersionId,
   totalCycleCount,
@@ -28,6 +29,7 @@ import {
   type CycleRange,
   type CycleSlotMode,
   type FocusRange,
+  type SoloRange,
   type RuntimeOptions,
   type ValidationIssue,
 } from '@ic/shared';
@@ -183,6 +185,21 @@ export function CycleWorkspace({
     [store],
   );
 
+  const updateSolo = useCallback(
+    (clipId: string, ranges: SoloRange[]) => {
+      const result = setSoloRanges(store.project, clipId, ranges);
+      if (!result.accepted) {
+        setBanner({ tone: 'rose', text: result.issues[0]?.message ?? '独奏区间被拒绝' });
+        return;
+      }
+      store.update((current) => {
+        const applied = setSoloRanges(current, clipId, ranges);
+        return applied.accepted ? applied.composition : current;
+      }, '独奏区间');
+    },
+    [store],
+  );
+
   const setIcon = useCallback(
     (clipId: string, slotIndex: number, mode: CycleSlotMode, iconId: number | null = null) => {
       const result = setSlotMode(store.project, clipId, slotIndex, mode, iconId);
@@ -268,6 +285,41 @@ export function CycleWorkspace({
             <div className="text-[11px] font-semibold tracking-[0.16em] text-cyan-300">循环片段编排</div>
             <div className="text-[10px] text-slate-500">一个片段 = 游戏自身的一轮循环</div>
           </div>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <Select
+            value={store.currentProjectId ?? ''}
+            onChange={(event) => store.openProject(event.target.value)}
+            className="max-w-[180px]"
+            title="切换项目"
+          >
+            {store.projects.map((preset) => (
+              <option key={preset.projectId} value={preset.projectId}>
+                {preset.title || '未命名作品'}
+              </option>
+            ))}
+            {store.currentProjectId === null && <option value="">（空）</option>}
+          </Select>
+          <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" title="新建项目" onClick={store.createProject}>
+            ＋
+          </Button>
+          <Button
+            variant="ghost"
+            className="px-1.5 py-0.5 text-[10px]"
+            title="复制当前项目"
+            onClick={() => store.currentProjectId && store.duplicateProject(store.currentProjectId)}
+          >
+            ⎘
+          </Button>
+          <Button
+            variant="ghost"
+            className="px-1.5 py-0.5 text-[10px]"
+            title="删除当前项目"
+            onClick={() => store.currentProjectId && store.deleteProject(store.currentProjectId)}
+          >
+            ×
+          </Button>
         </div>
 
         <TextInput
@@ -445,7 +497,11 @@ export function CycleWorkspace({
         </Button>
 
         <div className="ml-auto flex flex-wrap items-center gap-2 text-[10.5px] text-slate-400">
-          {tick?.mode === 'arming' && <Badge tone="amber">准备角色 / 等待循环开始</Badge>}
+          {(tick?.mode === 'validating' || tick?.mode === 'preparing' || tick?.mode === 'waitingBoundary') && (
+            <Badge tone="amber">
+              {tick?.mode === 'validating' ? '校验中' : tick?.mode === 'preparing' ? '准备角色' : '等待循环开始'}
+            </Badge>
+          )}
           {cursor && (
             <>
               <Badge tone="cyan">
@@ -522,6 +578,7 @@ export function CycleWorkspace({
                 onSetSlotMode={(slotIndex, mode, iconId) => setIcon(selectedClip.id, slotIndex, mode, iconId)}
                 onSetMutes={(slotIndex, ranges) => updateMutes(selectedClip.id, slotIndex, ranges)}
                 onSetFocus={(ranges) => updateFocus(selectedClip.id, ranges)}
+                onSetSolo={(ranges) => updateSolo(selectedClip.id, ranges)}
                 issues={validation.filter((issue) => issue.clipId === selectedClip.id)}
               />
             ) : (

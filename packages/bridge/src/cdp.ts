@@ -50,6 +50,8 @@ export class CdpManager {
   private earlyScriptId: string | null = null;
   /** 手势执行串行链（避免多个拖拽互相打断） */
   private inputChain: Promise<void> = Promise.resolve();
+  /** 被取消的运行（runId）：尚未执行的手势直接跳过 */
+  private cancelledRuns = new Set<string>();
 
   private readonly opts: {
     host: string;
@@ -368,24 +370,58 @@ ${source}
       to?: { x: number; y: number };
       delayMs?: number;
     }>,
-  ): Promise<void> {
+    context?: { runId?: string; batchId?: number },
+  ): Promise<{ ok: boolean; cancelled?: boolean; queuedMs: number; execMs: number; error?: string }> {
+    const queuedAt = Date.now();
+    const runId = context?.runId;
+    let cancelled = false;
+    let batchStart = 0;
+    let failure: string | null = null;
     // 严格串行 + 手势之间留间隔：一次 preheat 可能连发 5~7 个拖拽，
     // 真机在上一手势还没回位时收到下一个 pointerdown 会直接丢弃。
     this.inputChain = this.inputChain.then(async () => {
-      if (!this.client) return;
-      for (const op of ops) {
-        if (op.delayMs && op.delayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, op.delayMs));
+      batchStart = Date.now();
+      try {
+        if (runId && this.cancelledRuns.has(runId)) {
+          cancelled = true;
+          return;
         }
-        if (op.kind === 'click' && op.point) {
-          await this.click(op.point.x, op.point.y);
-        } else if (op.kind === 'drag' && op.from && op.to) {
-          await this.drag(op.from, op.to, 5);
+        if (!this.client) {
+          failure = 'CDP 未连接';
+          return;
         }
-        await new Promise((resolve) => setTimeout(resolve, 12));
+        for (const op of ops) {
+          if (runId && this.cancelledRuns.has(runId)) {
+            cancelled = true;
+            return;
+          }
+          if (op.delayMs && op.delayMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, op.delayMs));
+          }
+          if (op.kind === 'click' && op.point) {
+            await this.click(op.point.x, op.point.y);
+          } else if (op.kind === 'drag' && op.from && op.to) {
+            await this.drag(op.from, op.to, 5);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 12));
+        }
+      } catch (err) {
+        failure = String(err);
       }
     });
-    return this.inputChain;
+    await this.inputChain;
+    const finishedAt = Date.now();
+    const startedAt = batchStart || queuedAt;
+    const queuedMs = Math.max(0, startedAt - queuedAt);
+    const execMs = Math.max(0, finishedAt - startedAt);
+    if (failure) return { ok: false, queuedMs, execMs, error: failure };
+    if (cancelled) return { ok: false, cancelled: true, queuedMs, execMs };
+    return { ok: true, queuedMs, execMs };
+  }
+
+  /** 取消某个 runId 尚未执行的输入（正在执行的手势不中断） */
+  cancelInputs(runId: string): void {
+    this.cancelledRuns.add(runId);
   }
 
   /** 重载页面（页面被脚本卡死 / 需要从头开始时的逃生通道） */

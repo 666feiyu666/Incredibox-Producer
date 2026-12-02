@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { SERVER_VERSION, type GuestCommand, type GuestMessage, type HostCommand } from '@ic/shared';
+import { SERVER_VERSION, type GuestCommand, type GuestMessage, type HostCommand, type InputOp } from '@ic/shared';
 import { CdpManager, type CdpTarget } from './cdp.ts';
 import { parseConfig } from './config.ts';
 import { Hub } from './hub.ts';
@@ -39,7 +39,11 @@ const cdp = new CdpManager(
       }
       // 手势执行请求：Guest 算好坐标，Bridge 用真实 CDP 输入执行（真机只认这个）
       if (msg.type === 'input:exec') {
-        void cdp.executeInputs(msg.ops);
+        void executeInputs(msg.runId, msg.batchId, msg.ops);
+        return;
+      }
+      if (msg.type === 'input:cancel') {
+        cdp.cancelInputs(msg.runId);
         return;
       }
       const wasOnline = hub.snapshot.guest !== null;
@@ -69,6 +73,20 @@ async function forward(command: GuestCommand): Promise<boolean> {
   }
   if (!delivered) hub.log('warn', 'bridge', 'Guest 不在线，指令已丢弃');
   return delivered;
+}
+
+/** 执行一批 CDP 输入并把回执送回 Guest */
+async function executeInputs(runId: string, batchId: number, ops: InputOp[]): Promise<void> {
+  const result = await cdp.executeInputs(ops, { runId, batchId });
+  void forward({
+    type: 'input:result',
+    runId,
+    batchId,
+    status: result.cancelled ? 'cancelled' : result.ok ? 'completed' : 'failed',
+    queuedMs: result.queuedMs,
+    execMs: result.execMs,
+    ...(result.error ? { error: result.error } : {}),
+  });
 }
 
 async function handleHostCommand(command: HostCommand, socket: WebSocket): Promise<void> {

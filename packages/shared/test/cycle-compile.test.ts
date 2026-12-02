@@ -332,10 +332,20 @@ describe('设备执行规划（先检查再执行）', () => {
     expect(replace?.ok).toBe(true);
   });
 
-  it('同一音色跨槽位搬移是阻塞项', () => {
+  it('同一音色跨槽位搬移在支持提前准备时可执行', () => {
     const p = clipWith([[0, 0]], { id: 'p' });
     const q = clipWith([[1, 0]], { id: 'q' });
     const execution = planExecution(compileComposition(composition([p, q])), SIM_CAPABILITIES);
+    expect(execution.blocking).toBe(false);
+    const reuse = execution.transitions.find((t) => t.kind === 'reuse');
+    expect(reuse?.ok).toBe(true);
+  });
+
+  it('设备不支持提前准备时跨槽位搬移阻塞', () => {
+    const p = clipWith([[0, 0]], { id: 'p' });
+    const q = clipWith([[1, 0]], { id: 'q' });
+    const noPrepare = { ...SIM_CAPABILITIES, canPrepareAhead: false };
+    const execution = planExecution(compileComposition(composition([p, q])), noPrepare);
     expect(execution.blocking).toBe(true);
     expect(execution.issues.some((i) => i.code === 'transition-blocked' && /音色 #0/.test(i.message))).toBe(true);
   });
@@ -371,5 +381,30 @@ describe('设备执行规划（先检查再执行）', () => {
     expect(edited.clips[1]!.slots[0]!.muteRanges).toEqual([{ start: 0, end: 1000 }]);
     expect(plan.snapshot.clips[1]!.slots[0]!.muteRanges).toEqual([{ start: 750, end: 1000 }]);
     expect(plan.snapshot.clips[1]!.focusRanges).toHaveLength(1);
+  });
+});
+
+describe('独奏编译', () => {
+  it('独奏区间产生 SOLO → UNSOLO 指令', () => {
+    const clip = clipWith([[0, 0], [1, 2]]);
+    clip.soloRanges = [{ start: 250, end: 500, slotIndex: 1 }];
+    const plan = compileComposition(composition([clip]));
+    const solo = plan.instructions.filter((i) => i.kind === 'solo');
+    const unsolo = plan.instructions.filter((i) => i.kind === 'unsolo');
+    expect(solo).toHaveLength(1);
+    expect(solo[0]!.slotIndex).toBe(1);
+    expect(solo[0]!.unit).toBe(250);
+    expect(unsolo).toHaveLength(1);
+    expect(unsolo[0]!.unit).toBe(500);
+  });
+
+  it('转成旧事件管线时输出 SOLO / UNSOLO', () => {
+    const clip = clipWith([[0, 0], [1, 2]]);
+    clip.soloRanges = [{ start: 250, end: 500, slotIndex: 1 }];
+    const project = composition([clip]);
+    const legacy = planToLegacyProject(compileComposition(project), project);
+    const actions = legacy.events.map((e) => e.action);
+    expect(actions).toContain('SOLO');
+    expect(actions).toContain('UNSOLO');
   });
 });

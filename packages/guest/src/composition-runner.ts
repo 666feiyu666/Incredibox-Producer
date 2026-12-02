@@ -72,6 +72,7 @@ export class CompositionRunner {
 
   start(request: CompositionRunRequest): boolean {
     this.stop(true);
+    this.deps.transport.beginValidation();
 
     const { composition, mode, startClipId, runId } = request;
     const singleCycle = mode === 'once' || mode === 'loop';
@@ -89,6 +90,7 @@ export class CompositionRunner {
       this.deps.emitIssues(runId, [
         { severity: 'error', code: 'clips-empty', message: '作品没有任何片段，无法播放' },
       ]);
+      this.deps.transport.fail();
       return false;
     }
 
@@ -99,6 +101,7 @@ export class CompositionRunner {
         .map((issue) => `${describeIssueLocation(issue, composition) || '作品'}：${issue.message}`)
         .join('；');
       this.deps.log('error', `播放被拒绝（${blocking.length} 个阻塞项）：${detail}`);
+      this.deps.transport.fail();
       return false;
     }
 

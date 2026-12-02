@@ -16,6 +16,7 @@ import {
   setClipRepeat,
   setFocusRanges,
   setSlotMode,
+  setSoloRanges,
   setSlotMuteRanges,
   totalCycleCount,
   type CycleClip,
@@ -307,5 +308,34 @@ describe('v2 序列化往返（严格解析）', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.issues.some((i) => i.code === 'slot-mode')).toBe(true);
+  });
+});
+
+describe('独奏区间编辑', () => {
+  it('写入独奏区间并序列化往返', () => {
+    const project = composition([clipWith([[0, 0], [1, 2]])]);
+    const result = setSoloRanges(project, 'clip-a', [{ start: 250, end: 500, slotIndex: 1 }]);
+    expect(result.accepted).toBe(true);
+    expect(result.composition.clips[0]!.soloRanges).toEqual([{ start: 250, end: 500, slotIndex: 1 }]);
+    const json = serializeComposition(result.composition);
+    const parsed = parseComposition(JSON.parse(json));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.project.clips[0]!.soloRanges).toEqual([{ start: 250, end: 500, slotIndex: 1 }]);
+  });
+
+  it('独奏与突出重叠被拒绝', () => {
+    const project = composition([clipWith([[0, 0]])]);
+    const withFocus = setFocusRanges(project, 'clip-a', [{ start: 0, end: 500, slotIndex: 0 }]);
+    const result = setSoloRanges(withFocus.composition, 'clip-a', [{ start: 250, end: 750, slotIndex: 0 }]);
+    expect(result.accepted).toBe(false);
+    expect(result.issues[0]?.code).toBe('solo-focus-overlap');
+  });
+
+  it('撤下槽位时清理指向它的独奏区间', () => {
+    const project = composition([clipWith([[1, 2]])]);
+    const withSolo = setSoloRanges(project, 'clip-a', [{ start: 0, end: 500, slotIndex: 1 }]);
+    const cleared = setSlotMode(withSolo.composition, 'clip-a', 1, 'clear');
+    expect(cleared.composition.clips[0]!.soloRanges).toHaveLength(0);
   });
 });

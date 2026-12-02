@@ -31,7 +31,7 @@ import { SLOT_COUNT } from './types.ts';
 /** 旧协议换算尺度：一个循环固定 8 拍（不是音乐拍号） */
 const LEGACY_BEATS_PER_CYCLE = 8;
 
-export type StageChangeKind = 'equip' | 'clear' | 'mute' | 'unmute';
+export type StageChangeKind = 'equip' | 'clear' | 'mute' | 'unmute' | 'solo' | 'unsolo';
 
 export interface StageChange {
   slotIndex: number;
@@ -120,7 +120,7 @@ export function expandRepeats(project: CycleComposition, options: ExpandOptions 
   return out;
 }
 
-const KIND_ORDER: Record<StageChangeKind, number> = { clear: 0, equip: 1, unmute: 2, mute: 3 };
+const KIND_ORDER: Record<StageChangeKind, number> = { clear: 0, equip: 1, solo: 2, unsolo: 3, unmute: 4, mute: 5 };
 
 function diffStages(previous: DesiredSlotState[], next: DesiredSlotState[]): StageChange[] {
   const changes: StageChange[] = [];
@@ -130,11 +130,14 @@ function diffStages(previous: DesiredSlotState[], next: DesiredSlotState[]): Sta
     if (!before || !after) continue;
     if (before.iconId !== after.iconId) {
       if (after.iconId === null) {
-        // CLEAR 本身就会清掉该槽位的静音状态，不再额外下发 UNMUTE
+        // CLEAR 本身就会清掉该槽位的静音与独奏状态，不再额外下发 UNSOLO / UNMUTE
         changes.push({ slotIndex, kind: 'clear' });
         continue;
       }
       changes.push({ slotIndex, kind: 'equip', iconId: after.iconId });
+    }
+    if (before.solo !== after.solo) {
+      changes.push({ slotIndex, kind: after.solo ? 'solo' : 'unsolo' });
     }
     if (before.muted !== after.muted) {
       changes.push({ slotIndex, kind: after.muted ? 'mute' : 'unmute' });
@@ -332,6 +335,7 @@ function emptyStage(): DesiredSlotState[] {
     slotIndex,
     iconId: null,
     muted: false,
+    solo: false,
     audible: false,
   }));
 }
@@ -389,6 +393,12 @@ export function planToLegacyProject(plan: LogicalPlan, project: CycleComposition
             });
             break;
           }
+          case 'solo':
+            events.push({ ...base, action: 'SOLO' });
+            break;
+          case 'unsolo':
+            events.push({ ...base, action: 'UNSOLO' });
+            break;
           case 'mute':
             events.push({ ...base, action: 'MUTE' });
             break;
@@ -602,7 +612,8 @@ export function planExecution(
       );
     }
 
-    // 全局音色占用：同一音色跨槽位搬移存在释放/装载依赖，第一版直接阻塞
+    // 同一音色跨槽位搬移 = 先释放旧槽、再装载新槽，两条队列在同一轮尾部完成。
+    // 只要设备支持提前准备即可执行；串行耗时由 boundary-congestion 检查覆盖。
     const previousIcons = iconBySlot(previousEnd);
     const nextIcons = iconBySlot(nextStart);
     for (const [iconId, slotIndex] of previousIcons) {
@@ -614,7 +625,9 @@ export function planExecution(
           nextSlot,
           iconId,
           iconId,
-          `音色 #${iconId} 从槽位 ${slotIndex + 1} 移到 ${nextSlot + 1}：跨槽位搬移需要先释放再装载，第一版不支持`,
+          capabilities.canPrepareAhead
+            ? null
+            : `音色 #${iconId} 从槽位 ${slotIndex + 1} 移到 ${nextSlot + 1}：需要提前准备音色，当前设备不支持`,
         );
       }
     }

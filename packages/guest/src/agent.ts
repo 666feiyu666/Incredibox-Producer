@@ -5,6 +5,7 @@ import {
   type GuestCommand,
   type GuestInfo,
   type GuestMessage,
+  type InputResult,
   type RuntimeOptions,
 } from '@ic/shared';
 import { createAdapter, type Adapter } from './adapter/index.ts';
@@ -34,6 +35,8 @@ export class Agent {
   private injectedAt = Date.now();
   private disposed = false;
   private statusTimer: number | null = null;
+  /** 输入批次序号（回执配对用） */
+  private inputBatchId = 0;
   private readonly bundleHash: string;
   private readonly agentVersion: string;
 
@@ -49,7 +52,11 @@ export class Agent {
     this.adapter.setLogSink((level, message) => this.log(level, message));
     this.link = new Link((msg) => this.handle(msg), config.wsUrl);
     // 手势执行下沉到 Bridge：真机只认真实 CDP 输入，Guest 只负责算坐标和时机
-    this.adapter.setInputSink((ops) => this.send({ type: 'input:exec', ops }));
+    this.adapter.setInputSink((ops) => {
+      this.inputBatchId += 1;
+      const runId = this.composition.currentRunId ?? 'manual';
+      this.send({ type: 'input:exec', runId, batchId: this.inputBatchId, ops });
+    });
     this.transport = new Transport(this.adapter, () => this.options, this.buildCallbacks());
     this.composition = this.buildCompositionRunner();
 
@@ -207,9 +214,17 @@ export class Agent {
       case 'probe':
         this.probe();
         break;
+      case 'input:result':
+        this.onInputResult(cmd);
+        break;
       default:
         break;
     }
+  }
+
+  private onInputResult(result: InputResult): void {
+    const detail = `输入批次 #${result.batchId} ${result.status}（排队 ${result.queuedMs}ms / 执行 ${result.execMs}ms）`;
+    this.log(result.status === 'failed' ? 'warn' : 'info', detail);
   }
 
   private runAdapterCommand(command: { kind: string; slotIndex?: number; iconId?: number; on?: boolean }): void {
@@ -273,7 +288,11 @@ export class Agent {
       domProfile: this.options.domProfile,
       autoBonus: this.options.autoBonus,
     });
-    this.adapter.setInputSink((ops) => this.send({ type: 'input:exec', ops }));
+    this.adapter.setInputSink((ops) => {
+      this.inputBatchId += 1;
+      const runId = this.composition.currentRunId ?? 'manual';
+      this.send({ type: 'input:exec', runId, batchId: this.inputBatchId, ops });
+    });
     this.adapter.setLogSink((level, message) => this.log(level, message));
     this.transport = new Transport(this.adapter, () => this.options, this.buildCallbacks());
     this.composition = this.buildCompositionRunner();

@@ -91,8 +91,10 @@ function actionOrder(action: ActionType): number {
       return 3;
     case 'SOLO':
       return 4;
-    default:
+    case 'UNSOLO':
       return 5;
+    default:
+      return 6;
   }
 }
 

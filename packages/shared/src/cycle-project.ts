@@ -49,6 +49,11 @@ export interface FocusRange extends CycleRange {
   slotIndex: number;
 }
 
+export interface SoloRange extends CycleRange {
+  /** 独奏目标槽位；同一位置最多一个目标 */
+  slotIndex: number;
+}
+
 export interface CycleClip {
   id: string;
   name: string;
@@ -57,6 +62,7 @@ export interface CycleClip {
   /** 必须恰好包含七个不同槽位，保存时按 slotIndex 排序 */
   slots: CycleSlot[];
   focusRanges: FocusRange[];
+  soloRanges: SoloRange[];
 }
 
 export type TimingSource = 'measured' | 'manual' | 'legacy-estimate' | 'unknown';
@@ -93,8 +99,10 @@ export interface ValidationIssue {
 export interface DesiredSlotState {
   slotIndex: number;
   iconId: number | null;
-  /** 设备静音掩码：有音色时为 `!audible`，空位恒为 false */
+  /** 设备静音掩码：muteRanges 与突出造成的静音；独奏交给游戏原生 SOLO，不主动 mute 其他角色 */
   muted: boolean;
+  /** 该槽位在此位置是否需要游戏原生 SOLO */
+  solo: boolean;
   /** 按 §5.2 公式算出的「应该听得见」 */
   audible: boolean;
 }
@@ -102,6 +110,7 @@ export interface DesiredSlotState {
 export interface DesiredStage {
   unit: number;
   focusSlotIndex: number | null;
+  soloSlotIndex: number | null;
   slots: DesiredSlotState[];
 }
 
@@ -131,6 +140,7 @@ export function emptyClip(name = '新片段', id = newClipId()): CycleClip {
     repeat: 1,
     slots: Array.from({ length: SLOT_COUNT }, (_, slotIndex) => emptySlot(slotIndex)),
     focusRanges: [],
+    soloRanges: [],
   };
 }
 
@@ -162,6 +172,7 @@ export function cloneClip(clip: CycleClip, options: { keepId?: boolean } = {}): 
     repeat: clip.repeat,
     slots: clip.slots.map(cloneSlot),
     focusRanges: clip.focusRanges.map((r) => ({ start: r.start, end: r.end, slotIndex: r.slotIndex })),
+    soloRanges: clip.soloRanges.map((r) => ({ start: r.start, end: r.end, slotIndex: r.slotIndex })),
   };
 }
 
@@ -256,6 +267,21 @@ export function normalizeFocusRanges(ranges: readonly FocusRange[]): FocusRange[
     }, []);
 }
 
+export function normalizeSoloRanges(ranges: readonly SoloRange[]): SoloRange[] {
+  return [...ranges]
+    .map((r) => ({ start: r.start, end: r.end, slotIndex: r.slotIndex }))
+    .sort((a, b) => a.start - b.start || a.end - b.end || a.slotIndex - b.slotIndex)
+    .reduce<SoloRange[]>((acc, range) => {
+      const last = acc[acc.length - 1];
+      if (last && last.slotIndex === range.slotIndex && range.start <= last.end) {
+        last.end = Math.max(last.end, range.end);
+        return acc;
+      }
+      acc.push(range);
+      return acc;
+    }, []);
+}
+
 /** 把区间夹到片段内（拖动时用；不合法输入返回 null） */
 export function clampRangeToCycle(range: CycleRange): CycleRange | null {
   const start = Math.max(0, Math.min(CYCLE_UNITS - 1, Math.round(range.start)));
@@ -333,8 +359,16 @@ export function focusAt(clip: CycleClip, unit: number): number | null {
   return null;
 }
 
+export function soloAt(clip: CycleClip, unit: number): number | null {
+  for (const range of clip.soloRanges) {
+    if (rangeContains(range, unit)) return range.slotIndex;
+  }
+  return null;
+}
+
 /**
- * `audible(s,u) = hasIcon(s) && !muted(s,u) && (focus(u) == null || focus(u) == s)`
+ * `audible(s,u) = hasIcon(s) && !muted(s,u) && (mask(u) == null || mask(u) == s)`
+ * `mask(u)` 取突出问题或独奏目标（同一位置互斥）。
  *
  * 三态槽位下 `hasIcon` 依赖「上一轮末态」：`hold` 沿用它，`set` 用配置值，`clear` 恒为空。
  */
@@ -342,8 +376,8 @@ export function audibleAt(clip: CycleClip, slotIndex: number, unit: number, base
   const slot = slotOf(clip, slotIndex);
   if (!slot || resolveSlotIcon(slot, base) === null) return false;
   if (mutedAt(slot, unit)) return false;
-  const focus = focusAt(clip, unit);
-  return focus === null || focus === slotIndex;
+  const mask = focusAt(clip, unit) ?? soloAt(clip, unit);
+  return mask === null || mask === slotIndex;
 }
 
 /** 上一轮末态的音色表（索引即槽位号）；undefined = 没有上一轮，视为空舞台 */
@@ -376,20 +410,20 @@ function sortedSlots(clip: CycleClip): CycleSlot[] {
 /** 某一位置七个槽位的完整期望状态（音色配置 + 可听掩码） */
 export function evaluateClipAt(clip: CycleClip, unit: number, base?: SlotIconBase): DesiredStage {
   const focusSlotIndex = focusAt(clip, unit);
+  const soloSlotIndex = soloAt(clip, unit);
+  const mask = focusSlotIndex ?? soloSlotIndex;
   const slots: DesiredSlotState[] = [];
   for (let slotIndex = 0; slotIndex < SLOT_COUNT; slotIndex += 1) {
     const slot = slotOf(clip, slotIndex);
     const iconId = slot ? resolveSlotIcon(slot, base) : null;
-    const audible =
-      iconId !== null && !(slot ? mutedAt(slot, unit) : false) && (focusSlotIndex === null || focusSlotIndex === slotIndex);
-    slots.push({
-      slotIndex,
-      iconId,
-      muted: iconId !== null && !audible ? true : false,
-      audible,
-    });
+    const selfMuted = slot ? mutedAt(slot, unit) : false;
+    // 突出用静音掩码：非目标被主动静音；独奏交给游戏原生 SOLO，不主动 mute 其他角色。
+    const focusMuted = focusSlotIndex !== null && focusSlotIndex !== slotIndex;
+    const muted = iconId !== null && (selfMuted || focusMuted);
+    const audible = iconId !== null && !selfMuted && (mask === null || mask === slotIndex);
+    slots.push({ slotIndex, iconId, muted, solo: soloSlotIndex === slotIndex, audible });
   }
-  return { unit, focusSlotIndex, slots };
+  return { unit, focusSlotIndex, soloSlotIndex, slots };
 }
 
 /** 片段内所有会改变期望状态的位置（0 加上所有 <1000 的区间端点），升序去重 */
@@ -405,6 +439,10 @@ export function clipBoundaries(clip: CycleClip): number[] {
     }
   }
   for (const range of clip.focusRanges) {
+    push(range.start);
+    push(range.end);
+  }
+  for (const range of clip.soloRanges) {
     push(range.start);
     push(range.end);
   }
@@ -697,6 +735,74 @@ export function validateClip(clip: CycleClip): ValidationIssue[] {
     }
   }
 
+  if (!Array.isArray(clip.soloRanges)) {
+    issues.push(issue('error', 'solo-missing', '缺少 soloRanges', at({})));
+    return issues;
+  }
+
+  for (const range of clip.soloRanges) {
+    if (!isValidRange(range)) {
+      issues.push(
+        issue('error', 'solo-bounds', `独奏区间 [${String(range.start)},${String(range.end)}) 非法`, at({ at: Number.isFinite(range.start) ? range.start : 0 })),
+      );
+      continue;
+    }
+    const target = slotOf(clip, range.slotIndex);
+    if (!target || target.mode === 'clear') {
+      issues.push(
+        issue('error', 'solo-target-empty', `独奏指向空槽位 ${String(range.slotIndex)}`, at({ slotIndex: range.slotIndex, at: range.start })),
+      );
+      continue;
+    }
+    for (const other of clip.soloRanges) {
+      if (other === range) continue;
+      if (!isValidRange(other)) continue;
+      const overlap = rangeOverlap(range, other);
+      if (overlap) {
+        issues.push(
+          issue(
+            'error',
+            'solo-overlap',
+            other.slotIndex === range.slotIndex
+              ? `独奏目标 ${range.slotIndex} 区间重叠 [${overlap.start},${overlap.end})（应合并）`
+              : `独奏目标冲突：槽位 ${range.slotIndex} 与 ${other.slotIndex} 在 [${overlap.start},${overlap.end}) 重叠`,
+            at({ slotIndex: range.slotIndex, at: overlap.start }),
+          ),
+        );
+      }
+    }
+    // 独奏与突出在同一位置互斥
+    for (const focus of clip.focusRanges) {
+      if (!isValidRange(focus)) continue;
+      const overlap = rangeOverlap(range, focus);
+      if (overlap) {
+        issues.push(
+          issue(
+            'error',
+            'solo-focus-overlap',
+            `独奏与突出在 [${overlap.start},${overlap.end}) 重叠：同一位置只能有一个强约束（突出或独奏）`,
+            at({ slotIndex: range.slotIndex, at: overlap.start }),
+          ),
+        );
+      }
+    }
+    // 独奏目标自身被静音 → 会变成全场静音
+    for (const mute of target.muteRanges) {
+      if (!isValidRange(mute)) continue;
+      const overlap = rangeOverlap(range, mute);
+      if (overlap) {
+        issues.push(
+          issue(
+            'warning',
+            'solo-all-muted',
+            `槽位 ${range.slotIndex} 在独奏区间 [${overlap.start},${overlap.end}) 内自身被静音，结果会是全场静音`,
+            at({ slotIndex: range.slotIndex, at: overlap.start }),
+          ),
+        );
+      }
+    }
+  }
+
   return issues;
 }
 
@@ -716,6 +822,7 @@ export function normalizeClip(clip: CycleClip): CycleClip {
       muteRanges: normalizeRanges(slot.muteRanges),
     })),
     focusRanges: normalizeFocusRanges(clip.focusRanges),
+    soloRanges: normalizeSoloRanges(clip.soloRanges),
   };
 }
 

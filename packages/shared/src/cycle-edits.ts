@@ -17,6 +17,7 @@ import {
   isValidRange,
   normalizeFocusRanges,
   normalizeRanges,
+  normalizeSoloRanges,
   slotOf,
   totalCycleCount,
   type CycleClip,
@@ -24,6 +25,7 @@ import {
   type CycleRange,
   type CycleSlotMode,
   type FocusRange,
+  type SoloRange,
   type TimingInfo,
   type ValidationIssue,
 } from './cycle-project.ts';
@@ -246,6 +248,7 @@ export function setSlotMode(
       });
       if (mode === 'clear') {
         next.focusRanges = next.focusRanges.filter((range) => range.slotIndex !== slotIndex);
+        next.soloRanges = next.soloRanges.filter((range) => range.slotIndex !== slotIndex);
       }
       return next;
     }),
@@ -353,6 +356,84 @@ export function setFocusRanges(
   );
 }
 
+/**
+ * 写入独奏区间集合。不同目标重叠 → 拒绝；独奏与突出同位置重叠也拒绝（同一位置至多一个强约束）。
+ */
+export function setSoloRanges(
+  project: CycleComposition,
+  clipId: string,
+  ranges: readonly SoloRange[],
+): EditOutcome {
+  const clip = clipById(project, clipId);
+  if (!clip) return reject(project, 'clip-missing', `片段 ${clipId} 不存在`, { clipId });
+
+  const normalized = normalizeSoloRanges(
+    ranges.map((r) => ({ start: Math.round(r.start), end: Math.round(r.end), slotIndex: r.slotIndex })),
+  );
+  for (const range of normalized) {
+    if (!isValidRange(range)) {
+      return reject(project, 'solo-bounds', '独奏区间必须满足 0 ≤ start < end ≤ 1000', { clipId, slotIndex: range.slotIndex });
+    }
+    const target = slotOf(clip, range.slotIndex);
+    if (!target || target.mode === 'clear') {
+      return reject(project, 'solo-target-empty', `独奏不能指向「撤下」的槽位 ${range.slotIndex + 1}`, {
+        clipId,
+        slotIndex: range.slotIndex,
+      });
+    }
+  }
+  for (let i = 0; i < normalized.length; i += 1) {
+    for (let j = i + 1; j < normalized.length; j += 1) {
+      const a = normalized[i]!;
+      const b = normalized[j]!;
+      if (a.slotIndex === b.slotIndex) continue;
+      const overlap = Math.min(a.end, b.end) - Math.max(a.start, b.start);
+      if (overlap > 0) {
+        return reject(
+          project,
+          'solo-overlap',
+          `独奏目标冲突：槽位 ${a.slotIndex + 1} 与 ${b.slotIndex + 1} 在 [${Math.max(a.start, b.start)},${Math.min(a.end, b.end)}) 重叠`,
+          { clipId, slotIndex: b.slotIndex, at: Math.max(a.start, b.start) },
+        );
+      }
+    }
+  }
+  for (const solo of normalized) {
+    for (const focus of clip.focusRanges) {
+      const overlap = Math.min(solo.end, focus.end) - Math.max(solo.start, focus.start);
+      if (overlap > 0) {
+        return reject(
+          project,
+          'solo-focus-overlap',
+          `独奏与突出在 [${Math.max(solo.start, focus.start)},${Math.min(solo.end, focus.end)}) 重叠：同一位置只能有一个`,
+          { clipId, slotIndex: solo.slotIndex, at: Math.max(solo.start, focus.start) },
+        );
+      }
+    }
+  }
+
+  return ok(
+    updateClip(project, clipId, (next) => {
+      next.soloRanges = normalized;
+      return next;
+    }),
+  );
+}
+
+/** 添加一个独奏区间（拖动创建用；同目标重叠/相邻自动合并） */
+export function addSoloRange(
+  project: CycleComposition,
+  clipId: string,
+  range: CycleRange,
+  slotIndex: number,
+): EditOutcome {
+  const clip = clipById(project, clipId);
+  if (!clip) return reject(project, 'clip-missing', `片段 ${clipId} 不存在`, { clipId });
+  const clamped = clampRangeToCycle(range);
+  if (!clamped) return reject(project, 'range-too-short', '区间过短：拖动至少要跨过一个吸附格', { clipId, slotIndex });
+  return setSoloRanges(project, clipId, [...clip.soloRanges, { ...clamped, slotIndex }]);
+}
+
 export function addFocusRange(
   project: CycleComposition,
   clipId: string,
@@ -382,6 +463,7 @@ export function clipSummary(clip: CycleClip): {
   clearedSlots: number[];
   muteRangeCount: number;
   focusRangeCount: number;
+  soloRangeCount: number;
 } {
   return {
     setSlots: clip.slots.filter((s) => s.mode === 'set').map((s) => s.slotIndex),
@@ -389,5 +471,6 @@ export function clipSummary(clip: CycleClip): {
     clearedSlots: clip.slots.filter((s) => s.mode === 'clear').map((s) => s.slotIndex),
     muteRangeCount: clip.slots.reduce((n, s) => n + s.muteRanges.length, 0),
     focusRangeCount: clip.focusRanges.length,
+    soloRangeCount: clip.soloRanges.length,
   };
 }

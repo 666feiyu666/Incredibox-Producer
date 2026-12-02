@@ -260,3 +260,33 @@ describe('派生值', () => {
     expect(compositionDurationSec(project)).toBe(5);
   });
 });
+
+describe('独奏 Solo', () => {
+  it('独奏区间内只有目标槽位可听，区间外恢复', () => {
+    const clip = clipWith([[0, 0], [1, 2]]);
+    clip.soloRanges = [{ start: 250, end: 500, slotIndex: 1 }];
+    expect(audibleAt(clip, 0, 249)).toBe(true);
+    expect(audibleAt(clip, 1, 249)).toBe(true);
+    expect(audibleAt(clip, 0, 300)).toBe(false);
+    expect(audibleAt(clip, 1, 300)).toBe(true);
+    expect(audibleAt(clip, 0, 500)).toBe(true);
+  });
+
+  it('evaluateClipAt 标记 solo 目标，且独奏不主动 mute 其他角色', () => {
+    const clip = clipWith([[0, 0], [1, 2]]);
+    clip.soloRanges = [{ start: 0, end: 500, slotIndex: 1 }];
+    const stage = evaluateClipAt(clip, 100);
+    expect(stage.soloSlotIndex).toBe(1);
+    expect(stage.slots[1]!.solo).toBe(true);
+    expect(stage.slots[1]!.audible).toBe(true);
+    expect(stage.slots[0]!.audible).toBe(false);
+    expect(stage.slots[0]!.muted).toBe(false);
+  });
+
+  it('独奏与突出同位置重叠会被校验报告', () => {
+    const clip = clipWith([[0, 0]], { focus: [{ start: 0, end: 500, slotIndex: 0 }] });
+    clip.soloRanges = [{ start: 250, end: 750, slotIndex: 0 }];
+    const codes = validateComposition(composition([clip])).map((i) => i.code);
+    expect(codes).toContain('solo-focus-overlap');
+  });
+});

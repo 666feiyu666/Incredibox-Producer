@@ -126,6 +126,11 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
     return this.tracked.map((s) => ({ ...s }));
   }
 
+  /** 可验证的舞台观测；不支持时返回 null（标 unknown） */
+  observeStage(): StageSnapshot | null {
+    return null;
+  }
+
   protected stageOf(slotIndex: number): SlotStage | null {
     return this.tracked[slotIndex] ?? null;
   }

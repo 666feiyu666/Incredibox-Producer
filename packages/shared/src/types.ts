@@ -12,7 +12,7 @@ export const SLOT_COUNT = 7;
 /** 20 个音色图标 (0 - 19) */
 export const ICON_COUNT = 20;
 
-export type ActionType = 'EQUIP' | 'MUTE' | 'UNMUTE' | 'SOLO' | 'CLEAR';
+export type ActionType = 'EQUIP' | 'MUTE' | 'UNMUTE' | 'SOLO' | 'UNSOLO' | 'CLEAR';
 
 export interface CueEvent {
   id: string;
@@ -63,6 +63,8 @@ export interface GameAdapter {
   clearSlot(slotIndex: number): void;
   setMute(slotIndex: number, muted: boolean): void;
   setSolo(slotIndex: number, solo: boolean): void;
+  /** 可验证的舞台观测；不支持时返回 null（标 unknown） */
+  observeStage?(): StageSnapshot | null;
 }
 
 /** GameAdapter 的可选扩展（不强制，供调度器/UI 增强） */
@@ -175,8 +177,8 @@ export interface PlaybackCursor {
 
 /** 播放状态快照（Guest → Bridge → Host，约 10Hz） */
 export interface PlaybackState {
-  /** 'idle' | 'arming'（等待循环边界对齐） | 'playing' */
-  mode: 'idle' | 'arming' | 'playing';
+  /** 播放状态机：idle / validating / preparing / waitingBoundary / playing / stopping / error */
+  mode: 'idle' | 'validating' | 'preparing' | 'waitingBoundary' | 'playing' | 'stopping' | 'error';
   playing: boolean;
   bar: number;
   totalBars: number;
@@ -195,6 +197,12 @@ export interface PlaybackState {
   cursor?: PlaybackCursor;
   /** 本次运行的类型（v2 播放路径用） */
   compositionMode?: 'once' | 'loop' | 'arrange';
+  /** 作品期望的舞台（起播快照） */
+  desiredStage?: StageSnapshot;
+  /** 已提交动作的推测（adapter 影子状态） */
+  commandedStage?: StageSnapshot;
+  /** 可验证的游戏状态；不支持观测时为 null */
+  observedStage?: StageSnapshot | null;
 }
 
 export interface FiredCue {

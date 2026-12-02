@@ -112,11 +112,26 @@ export type GuestMessage =
   | { type: 'log'; level: LogEntry['level']; message: string }
   /** v2：播放前/播放中的可定位问题（含被拒绝的原因） */
   | { type: 'issues'; scope: 'composition'; runId?: string; issues: ValidationIssue[] }
-  /** 请求 Bridge 用真实 CDP 输入执行手势 */
-  | { type: 'input:exec'; ops: InputOp[] };
+  /** 请求 Bridge 用真实 CDP 输入执行手势；runId/batchId 用于回执与取消 */
+  | { type: 'input:exec'; runId: string; batchId: number; ops: InputOp[] }
+  /** 取消某个运行尚未执行的输入 */
+  | { type: 'input:cancel'; runId: string };
 
-/** Bridge → Guest：HostCommand 去掉仅 Bridge 关心的 hello / ping */
-export type GuestCommand = Exclude<HostCommand, { type: 'hello' } | { type: 'ping' }>;
+/** Bridge 执行完一批 CDP 输入后的回执（成功/失败/取消 + 排队与执行耗时） */
+export interface InputResult {
+  type: 'input:result';
+  runId: string;
+  batchId: number;
+  status: 'completed' | 'failed' | 'cancelled';
+  /** 在 Bridge 队列里的排队耗时（毫秒） */
+  queuedMs: number;
+  /** 实际执行耗时（毫秒） */
+  execMs: number;
+  error?: string;
+}
+
+/** Bridge → Guest：HostCommand 去掉仅 Bridge 关心的 hello / ping，另加输入回执 */
+export type GuestCommand = Exclude<HostCommand, { type: 'hello' } | { type: 'ping' }> | InputResult;
 
 /** 兼容类型：真实游戏适配时自定义 DOM 选择器画像 */
 export type { DomProfile };

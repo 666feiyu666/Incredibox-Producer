@@ -14,7 +14,7 @@ import {
 import type { Adapter } from './adapter/index.ts';
 
 export type TransportTarget = 'play' | 'sync';
-export type TransportMode = 'idle' | 'arming' | 'playing';
+export type TransportMode = 'idle' | 'validating' | 'preparing' | 'waitingBoundary' | 'playing' | 'stopping' | 'error';
 
 export interface TransportStartOptions {
   /** 循环试听：到末轮边界后回到第 1 轮，重新派发同一轮的边界指令 */
@@ -143,7 +143,24 @@ export class Transport {
   }
 
   stop(): void {
+    this.mode = 'stopping';
+    this.publish(true);
+    this.groups = [];
+    this.clearTimers();
+    this.stopTicker();
     this.mode = 'idle';
+    this.publish(true);
+  }
+
+  /** 校验阶段：由 composition-runner 在起播前调用 */
+  beginValidation(): void {
+    this.mode = 'validating';
+    this.publish(true);
+  }
+
+  /** 进入失败态并清理（校验未通过） */
+  fail(): void {
+    this.mode = 'error';
     this.groups = [];
     this.clearTimers();
     this.stopTicker();
@@ -171,7 +188,7 @@ export class Transport {
     this.compiled = compileProject(project, { equipLeadBeats: this.getOptions().equipLeadBeats });
     this.bar = clamp(Math.round(startBar), 1, this.totalBars);
     this.target = target;
-    this.mode = 'arming';
+    this.mode = 'preparing';
     this.groups = [];
     this.fired.clear();
     this.fireCount = 0;
@@ -179,6 +196,7 @@ export class Transport {
     this.timerBias = 0;
     this.snapshot = computeStageStateAtBar(project, this.bar);
     this.preheat(this.snapshot);
+    this.mode = 'waitingBoundary';
     this.armStartedAt = this.adapter.getAudioTime();
     this.freeAnchor = this.armStartedAt;
     this.advancedBoundary = Number.NEGATIVE_INFINITY;
@@ -304,7 +322,7 @@ export class Transport {
     this.syncPhase(t);
     const duration = this.loopDuration();
 
-    if (this.mode === 'arming') {
+    if (this.mode === 'preparing' || this.mode === 'waitingBoundary') {
       this.publish();
       if (!this.boundaryReached(t, duration)) return;
       this.beginPlayback(t, duration);
@@ -481,6 +499,9 @@ export class Transport {
       case 'SOLO':
         this.adapter.setSolo(cue.slotIndex, true);
         break;
+      case 'UNSOLO':
+        this.adapter.setSolo(cue.slotIndex, false);
+        break;
       case 'CLEAR':
         this.adapter.clearSlot(cue.slotIndex);
         break;
@@ -520,6 +541,9 @@ export class Transport {
       adapterKind: this.adapter.kind,
       ...(cursor ? { cursor } : {}),
       ...(this.compositionMode ? { compositionMode: this.compositionMode } : {}),
+      desiredStage: this.snapshot,
+      commandedStage: this.adapter.getTrackedStage(),
+      observedStage: this.adapter.observeStage(),
     };
   }
 
