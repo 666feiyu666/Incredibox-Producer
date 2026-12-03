@@ -1,0 +1,1865 @@
+{
+  "schemaVersion": 2,
+  "title": "Alpha · Two",
+  "versionId": "V1_Alpha",
+  "timing": {
+    "referenceDurationSec": 5.3333,
+    "source": "measured",
+    "confirmed": true
+  },
+  "clips": [
+    {
+      "id": "ac-01",
+      "name": "01 · Intro 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-02",
+      "name": "02 · Intro 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-03",
+      "name": "03 · Intro 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-04",
+      "name": "04 · Intro 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-05",
+      "name": "05 · Groove",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 11,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-06",
+      "name": "06 · Groove",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 11,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-07",
+      "name": "07 · Groove",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 11,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-08",
+      "name": "08 · Transition 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 11,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-09",
+      "name": "09 · Verse 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 13,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-10",
+      "name": "10 · Verse 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 13,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-11",
+      "name": "11 · Verse 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 13,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-12",
+      "name": "12 · Pre-Chorus",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 4,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 7,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-13",
+      "name": "13 · Chorus 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-14",
+      "name": "14 · Chorus 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-15",
+      "name": "15 · Chorus 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-16",
+      "name": "16 · Chorus 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 2,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 12,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-17",
+      "name": "17 · Break 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-18",
+      "name": "18 · Break 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-19",
+      "name": "19 · Break 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-20",
+      "name": "20 · Break 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-21",
+      "name": "21 · Build-up 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 4,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-22",
+      "name": "22 · Build-up 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 4,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 5,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-23",
+      "name": "23 · Build-up 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 4,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 9,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-24",
+      "name": "24 · Build-up 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 4,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 9,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 10,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-25",
+      "name": "25 · Climax 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-26",
+      "name": "26 · Climax 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-27",
+      "name": "27 · Climax 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-28",
+      "name": "28 · Climax 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-29",
+      "name": "29 · Climax 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-30",
+      "name": "30 · Climax 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-31",
+      "name": "31 · Outro 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 11,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-32",
+      "name": "32 · Outro 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 11,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-33",
+      "name": "33 · Outro 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-34",
+      "name": "34 · Outro 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": []
+        }
+      ],
+      "focusRanges": [],
+      "soloRanges": [],
+      "bonus": false
+    }
+  ]
+}

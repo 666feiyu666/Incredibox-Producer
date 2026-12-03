@@ -5,7 +5,7 @@
 ## Project
 
 - 四个包：`packages/shared`（领域模型、槽位三态、逻辑编译、序列化/迁移）、`packages/guest`（注入运行时：adapter / audio-clock / transport / composition-runner）、`packages/bridge`（CDP 连接、命令转发、真实输入、静态托管）、`packages/host`（React 编排 UI）。
-- `sim/` 内置模拟舞台（非官方）；`scripts/` 开发编排与 e2e。
+- `sim/` 内置模拟舞台（非官方）；`scripts/` 开发编排与 e2e；`aicomposer/` AI 辅助创作 CLI（compose / check / play），把简化编排描述编译成 schemaVersion 2 作品。
 - 作品唯一数据源是 `CycleComposition`（schemaVersion 2）；播放状态、编译结果、设备延迟都不写进作品。
 
 ## Commands

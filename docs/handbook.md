@@ -65,5 +65,6 @@ npm run dev
 | npm test | 单元测试 |
 | npm run test:e2e | 浏览器与模拟器端到端测试 |
 | npm run verify | 类型检查、单测、构建及端到端测试 |
+| node aicomposer/cli.mjs compose/check/play | AI 辅助创作工具，用法见 [aicomposer](./aicomposer.md) |
 
 真机验收还需记录游戏版本、窗口条件、实际输入与声音结果。
