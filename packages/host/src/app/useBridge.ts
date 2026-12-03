@@ -78,7 +78,7 @@ export function useBridge() {
           return { ...prev, logs: [...prev.logs, event.entry].slice(-240) };
         case 'cue':
           return { ...prev, lastCue: event.cue };
-        case 'probe':        case 'probe':
+        case 'probe':
           return { ...prev, probe: event.report };
         case 'version':
           return { ...prev, version: event.state };

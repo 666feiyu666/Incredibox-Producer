@@ -1,7 +1,7 @@
 /**
  * 循环片段作品（schemaVersion 2）——唯一创作数据源。
  *
- * 严格对齐 docs/design.md §6.1：
+ * 严格对齐 docs/music-project.md「作品与片段」：
  *  · 一个片段（CycleClip）恰好描述游戏自身的一轮循环：七个槽位的音色、静音区间与突出区间。
  *  · 位置使用归一化整数单位 `CYCLE_UNITS = 1000`，与音乐拍数无关；秒数只是显示换算。
  *  · 效果区间一律半开区间 `[start, end)`，`0 <= start < end <= 1000`，只在当前循环内生效。
@@ -105,7 +105,7 @@ export interface DesiredSlotState {
   muted: boolean;
   /** 该槽位在此位置是否需要游戏原生 SOLO */
   solo: boolean;
-  /** 按 §5.2 公式算出的「应该听得见」 */
+  /** 按 music-project.md「可听状态」公式算出的「应该听得见」 */
   audible: boolean;
 }
 
@@ -216,10 +216,6 @@ export function isValidRange(range: CycleRange): boolean {
   );
 }
 
-export function rangeLength(range: CycleRange): number {
-  return Math.max(0, range.end - range.start);
-}
-
 export function rangeContains(range: CycleRange, unit: number): boolean {
   return unit >= range.start && unit < range.end;
 }
@@ -293,21 +289,6 @@ export function clampRangeToCycle(range: CycleRange): CycleRange | null {
   return start < end ? { start, end } : null;
 }
 
-/** 把一段区间从集合里挖掉（用于「清除局部」类编辑） */
-export function subtractRange(ranges: readonly CycleRange[], cut: CycleRange): CycleRange[] {
-  const out: CycleRange[] = [];
-  for (const range of ranges) {
-    const overlap = rangeOverlap(range, cut);
-    if (!overlap) {
-      out.push({ start: range.start, end: range.end });
-      continue;
-    }
-    if (range.start < overlap.start) out.push({ start: range.start, end: overlap.start });
-    if (overlap.end < range.end) out.push({ start: overlap.end, end: range.end });
-  }
-  return normalizeRanges(out);
-}
-
 // ---------------------------------------------------------------------------
 // 秒 ↔ 归一化单位
 // ---------------------------------------------------------------------------
@@ -335,7 +316,7 @@ export function formatSec(unit: number, durationSec: number | null): string {
   return sec === null ? `${((unit / CYCLE_UNITS) * 100).toFixed(0)}%` : `${sec.toFixed(2)}s`;
 }
 
-/** 实测时长与作品参考值的容差 §5.1：max(0.05s, 参考值 × 1%) */
+/** 实测时长与作品参考值的容差（music-project.md「时间与效果」）：max(0.05s, 参考值 × 1%) */
 export function durationToleranceSec(referenceSec: number): number {
   return Math.max(0.05, referenceSec * 0.01);
 }
@@ -347,7 +328,7 @@ export function durationMismatch(referenceSec: number | null, measuredSec: numbe
 }
 
 // ---------------------------------------------------------------------------
-// 求值：§5.2 叠加规则
+// 求值：music-project.md「可听状态」叠加规则
 // ---------------------------------------------------------------------------
 
 export function mutedAt(slot: CycleSlot, unit: number): boolean {

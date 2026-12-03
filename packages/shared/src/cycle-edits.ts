@@ -1,5 +1,5 @@
 /**
- * 片段编辑纯函数（design.md §5.1–§5.3）。
+ * 片段编辑纯函数（music-project.md「时间与效果」「排列、复制与历史」）。
  *
  * 全部为纯函数：输入作品 → 返回新作品，不修改入参、不依赖 DOM、不发控制指令。
  * 每次调用对应「一次用户动作」，调用方按调用粒度记录撤销步骤。
@@ -423,20 +423,6 @@ export function setSoloRanges(
       return next;
     }),
   );
-}
-
-/** 添加一个独奏区间（拖动创建用；同目标重叠/相邻自动合并） */
-export function addSoloRange(
-  project: CycleComposition,
-  clipId: string,
-  range: CycleRange,
-  slotIndex: number,
-): EditOutcome {
-  const clip = clipById(project, clipId);
-  if (!clip) return reject(project, 'clip-missing', `片段 ${clipId} 不存在`, { clipId });
-  const clamped = clampRangeToCycle(range);
-  if (!clamped) return reject(project, 'range-too-short', '区间过短：拖动至少要跨过一个吸附格', { clipId, slotIndex });
-  return setSoloRanges(project, clipId, [...clip.soloRanges, { ...clamped, slotIndex }]);
 }
 
 export function addFocusRange(

@@ -37,7 +37,7 @@ function issueCountFor(issues: ValidationIssue[], clipId: string): { errors: num
 }
 
 /**
- * 单条横向卡片序列（design.md §5.3）：拖动改变顺序，点击只切换编辑对象，
+ * 单条横向卡片序列（editor.md「编辑操作」）：拖动改变顺序，点击只切换编辑对象，
  * 位置序号由排列派生、不保存为片段身份。
  */
 export function Arrangement({

@@ -1,4 +1,4 @@
-import { SIM_GLOBAL, type AdapterKind, type ClockSource, type ProbeReport } from '@ic/shared';
+import { SIM_GLOBAL, type AdapterKind, type ClockSource, type ProbeReport, type StageSnapshot } from '@ic/shared';
 import { BaseAdapter, type AdapterConfig } from './base.ts';
 
 /** 游戏侧可选的「高层 API」：模拟器与自定义注入脚本都可以实现它 */
@@ -130,21 +130,14 @@ export class ExternalApiAdapter extends BaseAdapter {
     }
   }
 
-  /** 每帧回读游戏真实状态，纠正我们对舞台的影子状态 */
-  resyncFromApi(): boolean {
+  /** 可验证的舞台观测：从游戏高层 API 的 getSnapshot 回读真实状态 */
+  override observeStage(): StageSnapshot | null {
     try {
       const snap = this.api()?.getSnapshot?.();
-      if (!snap) return false;
-      snap.forEach((s, i) => {
-        const stage = this.stageOf(i);
-        if (!stage) return;
-        stage.iconId = s.iconId;
-        stage.muted = s.muted;
-        stage.solo = s.solo;
-      });
-      return true;
+      if (!snap) return null;
+      return snap.map((s, i) => ({ slotIndex: i, iconId: s.iconId, muted: s.muted, solo: s.solo }));
     } catch {
-      return false;
+      return null;
     }
   }
 

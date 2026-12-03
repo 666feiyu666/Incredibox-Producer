@@ -210,10 +210,10 @@ export class DomAdapter extends BaseAdapter {
     // 必须先点角色上的 × 撤下，等撤场动画结束再拖新的上来。
     const ops: InputOp[] = [];
     if (needsClear && removeBtn) {
-      ops.push({ kind: 'click', point: rectCenter(removeBtn) });
-      ops.push({ kind: 'drag', from, to, delayMs: 420 });
+      ops.push({ kind: 'click', point: rectCenter(removeBtn), source: `clear S${slotIndex}` });
+      ops.push({ kind: 'drag', from, to, delayMs: 420, source: `equip S${slotIndex} #${iconId}` });
     } else {
-      ops.push({ kind: 'drag', from, to });
+      ops.push({ kind: 'drag', from, to, source: `equip S${slotIndex} #${iconId}` });
     }
 
     // 优先请求 Bridge 用真实 CDP 输入执行（合成事件在真机上不被游戏接受）
@@ -291,7 +291,7 @@ export class DomAdapter extends BaseAdapter {
           // 点完就收工：游戏开始播动画后按钮不再弹跳，继续轮询只会重复点击。
           this.bonusWatchUntil = 0;
           this.log('success', `游戏提示 bonus 可播，已自动点击 ${button.id || 'bonus'}`);
-          this.clickElement(button);
+          this.clickElement(button, 'bonus');
         }
         return;
       }
@@ -318,7 +318,7 @@ export class DomAdapter extends BaseAdapter {
       return false;
     }
     this.log('success', `触发游戏 bonus（${button.id || 'bonus'}）`);
-    this.clickElement(button);
+    this.clickElement(button, 'bonus');
     return true;
   }
 
@@ -333,7 +333,7 @@ export class DomAdapter extends BaseAdapter {
     try {
       // 真机：角色上的 × 按钮才是「移除音色」；没有就退回点击角色
       const button = slot.querySelector(CTRL_SELECTORS.delete) as HTMLElement | null;
-      this.clickElement(button ?? slot);
+      this.clickElement(button ?? slot, `clear S${slotIndex}`);
       const stage = this.stageOf(slotIndex);
       if (stage) {
         stage.iconId = null;
@@ -353,9 +353,9 @@ export class DomAdapter extends BaseAdapter {
     const button = slot.querySelector(CTRL_SELECTORS.mute) as HTMLElement | null;
     try {
       if (button) {
-        this.clickElement(button);
+        this.clickElement(button, `mute S${slotIndex}`);
       } else {
-        this.clickElement(slot);
+        this.clickElement(slot, `mute S${slotIndex}`);
       }
       if (stage) stage.muted = muted;
     } catch (err) {
@@ -363,9 +363,9 @@ export class DomAdapter extends BaseAdapter {
     }
   }
 
-  private clickElement(el: Element): void {
+  private clickElement(el: Element, source: string): void {
     const point = rectCenter(el);
-    if (this.emitInput([{ kind: 'click', point }])) return;
+    if (this.emitInput([{ kind: 'click', point, source }])) return;
     this.dispatchPointer(el, 'pointerdown', point, 1);
     this.dispatchPointer(el, 'pointerup', point, 0);
     this.dispatchPointer(el, 'click', point, 0);
@@ -378,7 +378,7 @@ export class DomAdapter extends BaseAdapter {
     const button = slot?.querySelector(CTRL_SELECTORS.solo) as HTMLElement | null;
     if (button) {
       try {
-        this.clickElement(button);
+        this.clickElement(button, `solo S${slotIndex}`);
         if (stage) stage.solo = solo;
       } catch (err) {
         this.markError(err, 'setSolo');

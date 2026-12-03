@@ -260,7 +260,7 @@ export function CycleEditor({
     const el = event.currentTarget;
     el.setPointerCapture(event.pointerId);
     const unit = unitFromPointer(event, el);
-    // 普通单击 / 工具不匹配只选择，绝不顺带创建区间（§5.1）
+    // 普通单击 / 工具不匹配只选择，绝不顺带创建区间（editor.md「编辑操作」）
     if (tool !== target) {
       setSelectedSlot(slotIndex);
       return;

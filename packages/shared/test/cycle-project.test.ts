@@ -98,7 +98,7 @@ describe('区间语义（半开区间 + 归一化）', () => {
   });
 });
 
-describe('秒 ↔ 归一化单位（§5.1 时间契约）', () => {
+describe('秒 ↔ 归一化单位（时间契约）', () => {
   it('8 秒循环里 2–3 秒静音落盘为 [250,375)', () => {
     expect(secToUnits(2, 8)).toEqual({ ok: true, unit: 250 });
     expect(secToUnits(3, 8)).toEqual({ ok: true, unit: 375 });
@@ -124,7 +124,7 @@ describe('秒 ↔ 归一化单位（§5.1 时间契约）', () => {
   });
 });
 
-describe('求得期望状态（§5.2 叠加规则）', () => {
+describe('求得期望状态（叠加规则）', () => {
   const clip = clipWith([[0, 0], [1, 2], [2, 10]], {
     mutes: { 2: [{ start: 0, end: 500 }] },
     focus: [{ start: 400, end: 600, slotIndex: 1 }],

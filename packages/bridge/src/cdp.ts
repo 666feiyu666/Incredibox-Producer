@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs';
 import { dirname, basename } from 'node:path';
-import { AGENT_GLOBAL, type GuestCommand } from '@ic/shared';
+import { AGENT_GLOBAL, type GuestCommand, type InputOp } from '@ic/shared';
 
 export interface CdpTarget {
   id: string;
@@ -363,13 +363,7 @@ ${source}
    * Guest 的调度器已经算好坐标和时机，这里只负责"真的把鼠标动起来"。
    */
   async executeInputs(
-    ops: Array<{
-      kind: 'click' | 'drag';
-      point?: { x: number; y: number };
-      from?: { x: number; y: number };
-      to?: { x: number; y: number };
-      delayMs?: number;
-    }>,
+    ops: InputOp[],
     context?: { runId?: string; batchId?: number },
   ): Promise<{ ok: boolean; cancelled?: boolean; queuedMs: number; execMs: number; error?: string }> {
     const queuedAt = Date.now();

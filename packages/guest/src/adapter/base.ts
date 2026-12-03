@@ -180,7 +180,8 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
     try {
       return this.probeDetails();
     } catch (err) {
-      return { slots: [], icons: [], note: String(err) };
+      this.markError(err, 'probeDetails');
+      return { slots: [], icons: [] };
     }
   }
 

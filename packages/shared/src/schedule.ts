@@ -4,7 +4,7 @@ import { beatsToFraction, sortEvents } from './state.ts';
 /**
  * 编译后的调度指令。
  *
- * 关键推导（design.md §2 第 1 条）：EQUIP 是队列机制，游戏会在「下一个循环小节第 1 拍」
+ * 关键推导（game-control.md「游戏机制」）：EQUIP 是队列机制，游戏会在「下一个循环小节第 1 拍」
  * 才让它发声。因此 `CueEvent.bar = N` 的 EQUIP 必须在 `fireBar = N - 1` 就派发，
  * 派发位置取该小节的 `fireFraction = 1 - equipLeadBeats / beatsPerBar`（默认提前 1 拍）。
  */

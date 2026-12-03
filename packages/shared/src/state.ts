@@ -6,13 +6,6 @@ import type {
 } from './types.ts';
 import { SLOT_COUNT } from './types.ts';
 
-let idSeq = 0;
-/** 生成稳定可读的 event id（guest/host 都可用） */
-export function newEventId(): string {
-  idSeq += 1;
-  return `ev${Date.now().toString(36)}${idSeq.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-}
-
 function emptySlotStage(slotIndex: number): SlotStage {
   return { slotIndex, iconId: null, muted: false, solo: false };
 }
@@ -67,17 +60,16 @@ export function applyEvent(snapshot: StageSnapshot, event: CueEvent): void {
     case 'SOLO':
       stage.solo = true;
       break;
+    case 'UNSOLO':
+      stage.solo = false;
+      break;
     default:
       break;
-  }
-  if (event.action !== 'SOLO' && stage.solo) {
-    // 独奏是全局模式：任何其它槽位的动作不改变 solo 标志本身，
-    // 这里保留，避免一处 solo 被无关事件意外清掉。
   }
 }
 
 /**
- * 状态推演纯函数（design.md §2.3）：
+ * 状态推演纯函数（game-control.md「协议与执行反馈」的旧管线兼容）：
  * 遍历 Bar 1 至 targetBar 之前的所有历史事件，计算到达 targetBar 前一瞬，
  * 7 个槽位各自应该穿戴的 iconId 以及 muted / solo 状态。
  *
@@ -125,16 +117,4 @@ export function barDurationSec(project: Pick<CompositionProject, 'bpm' | 'beatsP
 export function beatsToFraction(beat: number, beatsPerBar: number): number {
   const f = (beat - 1) / beatsPerBar;
   return Math.min(0.999999, Math.max(0, f));
-}
-
-/** 深拷贝（乐谱都是纯 JSON 数据） */
-export function cloneProject(project: CompositionProject): CompositionProject {
-  return {
-    title: project.title,
-    versionId: project.versionId,
-    bpm: project.bpm,
-    beatsPerBar: project.beatsPerBar,
-    totalBars: project.totalBars,
-    events: project.events.map((e) => ({ ...e })),
-  };
 }

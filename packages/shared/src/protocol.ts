@@ -100,6 +100,8 @@ export interface InputOp {
   to?: { x: number; y: number };
   /** 执行这个手势前额外等待（毫秒），用于等上一个动作的界面动画结束 */
   delayMs?: number;
+  /** 指令来源（如 "equip S0 #5" / "mute S3" / "bonus"），用于回执与排障定位 */
+  source?: string;
 }
 
 /** Guest → Bridge（经 CDP binding 回传） */

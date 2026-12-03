@@ -48,7 +48,7 @@ interface CueGroup {
 /**
  * 游戏内前瞻调度器（Lookahead Scheduler）。
  *
- * 时钟模型（design.md 第二阶段核心任务 2）：
+ * 时钟模型（game-control.md「时钟与设备规划」）：
  *  - 小节进度直接来自游戏的 AudioContext 循环（hook 抓到的 loop source），
  *    因此整首歌永远钉在游戏自己的循环网格上，不会累积漂移。
  *  - 每次 tick（默认 15ms）只做两件事：把「未来 lookaheadMs 内要执行」的指令
@@ -456,6 +456,8 @@ export class Transport {
 
   private enterBar(bar: number, at: number): void {
     this.barStartAudioTime = at;
+    // desiredStage 反映「当前 bar 的期望舞台」：起播由 prepare 计算一次，此后随 bar 推进更新
+    if (this.project) this.snapshot = computeStageStateAtBar(this.project, bar);
     const byKey = new Map<number, CueGroup>();
     for (const cue of this.compiled?.byFireBar.get(bar) ?? []) {
       if (this.fired.has(cue.id)) continue;

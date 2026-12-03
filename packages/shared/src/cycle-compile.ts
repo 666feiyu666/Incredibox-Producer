@@ -1,5 +1,5 @@
 /**
- * 循环片段作品的逻辑编译与设备执行规划（design.md §6.2 / §6.4）。
+ * 循环片段作品的逻辑编译与设备执行规划（music-project.md「逻辑编译」/ game-control.md「时钟与设备规划」）。
  *
  * 分两步，故意不合并：
  *  1. `compileComposition` —— 纯逻辑：每个展开循环在哪些位置「应该听到什么」，
@@ -19,7 +19,9 @@ import {
   evaluateClipAt,
   resolveClipIcons,
   silentTailUnits,
+  slotOf,
   validateComposition,
+  type CycleClip,
   type CycleComposition,
   type DesiredSlotState,
   type DesiredStage,
@@ -227,7 +229,32 @@ function resolvedIconConflicts(stage: DesiredStage, occurrence: CycleOccurrence)
 }
 
 /**
- * 编译逻辑计划：逐轮收集边界位置，逐点按 §5.2 公式求七槽位最终掩码，再生成差量。
+ * 「突出/独奏指向解析后非空的槽位」：`hold` 槽位在无上一轮（或上一轮为空）时解析为空，
+ * 作为突出/独奏目标是无效的（`set` 恒非空、`clear` 已在 validateComposition 里报错）。
+ */
+function resolvedEmptyTargets(clip: CycleClip, stage: DesiredStage, occurrence: CycleOccurrence): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const isEmpty = (slotIndex: number): boolean => stage.slots[slotIndex]?.iconId === null;
+  const push = (kind: 'focus' | 'solo', slotIndex: number, at: number) => {
+    const slot = slotOf(clip, slotIndex);
+    if (slot?.mode !== 'hold' || !isEmpty(slotIndex)) return;
+    issues.push({
+      severity: 'error',
+      code: kind === 'focus' ? 'focus-target-empty-resolved' : 'solo-target-empty-resolved',
+      message: `${kind === 'focus' ? '突出' : '独奏'}指向槽位 ${slotIndex + 1}，但该槽位本轮「沿用」后为空`,
+      clipId: occurrence.clipId,
+      repeatIndex: occurrence.repeatIndex,
+      slotIndex,
+      at,
+    });
+  };
+  for (const range of clip.focusRanges) push('focus', range.slotIndex, range.start);
+  for (const range of clip.soloRanges) push('solo', range.slotIndex, range.start);
+  return issues;
+}
+
+/**
+ * 编译逻辑计划：逐轮收集边界位置，逐点按 music-project.md「可听状态」公式求七槽位最终掩码，再生成差量。
  *
  * 槽位是三态的：`hold` 沿用上一轮末态，所以每轮起点都以上一轮「解析后」的音色为基准（继承链）。
  * 差量仍相对上一轮计划末态计算 —— 那只是派发优化，不参与「应该听到什么」的判定。
@@ -264,6 +291,7 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
     const iconBase = base;
     const startStage = evaluateClipAt(clip, 0, iconBase);
     issues.push(...resolvedIconConflicts(startStage, occurrence));
+    issues.push(...resolvedEmptyTargets(clip, startStage, occurrence));
     const boundaryChanges = diffStages(previousEndStage, startStage.slots);
     const points: CyclePoint[] = [
       {
@@ -435,7 +463,7 @@ export function planToLegacyProject(plan: LogicalPlan, project: CycleComposition
 }
 
 // ---------------------------------------------------------------------------
-// 设备执行规划（§6.4）
+// 设备执行规划（game-control.md「时钟与设备规划」）
 // ---------------------------------------------------------------------------
 
 export interface DeviceCapabilities {

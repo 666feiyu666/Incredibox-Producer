@@ -35,7 +35,7 @@ export interface CompositionRunnerDeps {
 }
 
 /**
- * v2 片段演奏的运行器（design.md §5.4 / §6.3 / §6.4）。
+ * v2 片段演奏的运行器（game-control.md「播放生命周期」/ music-project.md「逻辑编译」）。
  *
  * 职责：
  *  1. 用不可变的作品快照编译逻辑计划，并按当前适配层能力做执行规划；

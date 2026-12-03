@@ -96,12 +96,12 @@ v2 使用 `composition:play`（作品快照、模式、起点 clipId）和 `comp
 
 设备反馈：
 
-- `input:exec` 带 runId、batchId 和指令来源；`input:result` 返回成功/失败/取消、排队与执行耗时，并支持取消指定运行的未执行输入。
-- 区分 scheduled、submitted、completed、observed；已提交或手势完成不等于音色已生效。错误必须回传 Host。
+- `input:exec` 带 runId、batchId，每个手势带指令来源（`source`）；`input:result` 返回成功/失败/取消、排队与执行耗时，并支持取消指定运行的未执行输入。
+- 指令从调度预约（scheduled，调度器内部）到提交（`input:exec`）到完成（`input:result`）再到可验证生效（`observedStage`）；已提交或手势完成不等于音色已生效。错误必须回传 Host。
 - 区分 desiredStage（作品期望）、commandedStage（已提交动作的推测）、observedStage（可验证的游戏状态）；不支持观测时标 unknown。
 - Bridge 单调时钟只用于自身耗时，不能直接减 Guest 的 AudioContext 时间戳；Guest 收到回执时记自己的时间。实际声音生效仍需游戏观测或音频测量。
 
-兼容旧事件管线时，一个展开循环映射为一个 bar，固定 `beatsPerBar=8`，`beat=1+u/1000×8`，只生成 u<1000 的即时事件。8 拍仅是协议尺度；BPM 如需填写取 `60×8/referenceDurationSec`。换装提前量由设备计划决定，覆盖旧管线统一提前一拍的逻辑，避免重复提前。
+兼容旧事件管线时，一个展开循环映射为一个 bar，固定 `beatsPerBar=8`，`beat=1+u/1000×8`，只生成 u<1000 的即时事件。8 拍仅是协议尺度；BPM 如需填写取 `60×8/referenceDurationSec`。equip 的提前量由 `equipLeadBeats` 控制（默认 1 拍），clear 在上一轮尾部排队；设备计划（`planExecution`）负责检查替换所需的安全准备窗口是否足够，不额外叠加提前量。
 
 ## 验收
 

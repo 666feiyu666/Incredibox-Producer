@@ -62,7 +62,7 @@ function iconGroupLabel(group: IconGroup): string {
 }
 
 /**
- * 可追溯的音色标识（design.md §3）：`Melodies #10`。
+ * 可追溯的音色标识（editor.md「编辑操作」）：`Melodies #10`。
  *
  * 各版本的真实音色名尚未逐一核实，所以 v2 编辑器只用「分组 + 编号」，
  * 不把通用的 Bass / Bell 之类的名字当成某个版本里的真实声音名称。

@@ -4,7 +4,7 @@ import { nowSec } from './util.ts';
 /**
  * AudioContext 时钟 Hook。
  *
- * 逆向思路（design.md 第一阶段核心任务 3）：Incredibox 的音乐循环一定是
+ * 逆向思路（game-control.md「时钟与设备规划」）：Incredibox 的音乐循环一定是
  * `AudioBufferSourceNode` + `loop = true` 在跑。因此只要给
  * `AudioBufferSourceNode.prototype.start` 打桩，记录：
  *   - 该 source 的 AudioContext（拿到硬件级 currentTime）

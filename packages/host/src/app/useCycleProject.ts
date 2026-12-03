@@ -232,14 +232,15 @@ export function useCycleProject(): CycleProjectStore {
     }
     const result = parseComposition(parsed);
     if (result.ok) {
-      // 导入作为新项目入库，不替换当前草稿
-      const { library: withProject, projectId } = addProject(libraryRef.current, result.project);
+      // 先把当前编辑写回库，再导入：导入作为新项目入库，不替换当前草稿
+      const synced = syncCurrent(libraryRef.current);
+      const { library: withProject, projectId } = addProject(synced, result.project);
       setLibrary(withProject);
       setStack({ items: [getProject(withProject, projectId)!.composition], index: 0, labels: ['导入作品'] });
       return { ok: true, message: `已导入「${result.project.title}」` };
     }
     return { ok: false, message: result.message };
-  }, []);
+  }, [syncCurrent]);
 
   const exportLibrary = useCallback(() => {
     const lib = libraryRef.current;

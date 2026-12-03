@@ -66,7 +66,7 @@ function changeLabels(changes: StageChange[]): string[] {
   return changes.map((c) => `${c.kind}${c.slotIndex}${c.iconId === undefined ? '' : `#${c.iconId}`}`).sort();
 }
 
-/** §8.1 的最小验收作品：A(repeat 2) → B → C，8 秒循环 */
+/** 最小验收作品：A(repeat 2) → B → C，8 秒循环 */
 function acceptanceProject(): CycleComposition {
   const a = clipWith([[0, 0], [1, 2]], { id: 'a', name: 'A', repeat: 2 });
   const b = clipWith([[0, 0], [1, 2], [2, 10]], {
