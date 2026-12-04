@@ -10,7 +10,7 @@
   "clips": [
     {
       "id": "ac-01",
-      "name": "01 · Intro 1",
+      "name": "01 · Intro",
       "repeat": 1,
       "slots": [
         {
@@ -51,18 +51,17 @@
         },
         {
           "slotIndex": 6,
-          "mode": "set",
-          "iconId": 16,
+          "mode": "clear",
+          "iconId": null,
           "muteRanges": []
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-02",
-      "name": "02 · Intro 1",
+      "name": "02 · Intro",
       "repeat": 1,
       "slots": [
         {
@@ -108,13 +107,12 @@
           "muteRanges": []
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-03",
-      "name": "03 · Intro 2",
+      "name": "03 · Intro",
       "repeat": 1,
       "slots": [
         {
@@ -160,13 +158,12 @@
           "muteRanges": []
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-04",
-      "name": "04 · Intro 2",
+      "name": "04 · Intro End",
       "repeat": 1,
       "slots": [
         {
@@ -216,19 +213,18 @@
           "iconId": 16,
           "muteRanges": [
             {
-              "start": 880,
+              "start": 960,
               "end": 1000
             }
           ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-05",
-      "name": "05 · Groove",
+      "name": "05 · Groove 1",
       "repeat": 1,
       "slots": [
         {
@@ -269,18 +265,22 @@
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-06",
-      "name": "06 · Groove",
+      "name": "06 · Groove 2",
       "repeat": 1,
       "slots": [
         {
@@ -315,24 +315,28 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
+          "mode": "set",
+          "iconId": 15,
           "muteRanges": []
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 16,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-07",
-      "name": "07 · Groove",
+      "name": "07 · Transition",
       "repeat": 1,
       "slots": [
         {
@@ -345,7 +349,12 @@
           "slotIndex": 1,
           "mode": "set",
           "iconId": 2,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -355,36 +364,50 @@
         },
         {
           "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
+          "mode": "set",
+          "iconId": 6,
           "muteRanges": []
         },
         {
           "slotIndex": 4,
           "mode": "set",
           "iconId": 11,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 17,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 960
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-08",
-      "name": "08 · Transition 1",
+      "name": "08 · Verse 1A",
       "repeat": 1,
       "slots": [
         {
@@ -396,13 +419,8 @@
         {
           "slotIndex": 1,
           "mode": "set",
-          "iconId": 2,
-          "muteRanges": [
-            {
-              "start": 880,
-              "end": 1000
-            }
-          ]
+          "iconId": 1,
+          "muteRanges": []
         },
         {
           "slotIndex": 2,
@@ -419,34 +437,33 @@
         {
           "slotIndex": 4,
           "mode": "set",
-          "iconId": 11,
+          "iconId": 13,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
           "muteRanges": [
             {
-              "start": 880,
+              "start": 0,
               "end": 1000
             }
           ]
         },
         {
-          "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
-        },
-        {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
+          "mode": "set",
+          "iconId": 17,
           "muteRanges": []
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-09",
-      "name": "09 · Verse 1",
+      "name": "09 · Verse 1B",
       "repeat": 1,
       "slots": [
         {
@@ -481,24 +498,33 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
           "mode": "set",
           "iconId": 17,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 960,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-10",
-      "name": "10 · Verse 1",
+      "name": "10 · Verse Instrumental",
       "repeat": 1,
       "slots": [
         {
@@ -511,7 +537,12 @@
           "slotIndex": 1,
           "mode": "set",
           "iconId": 1,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -523,7 +554,12 @@
           "slotIndex": 3,
           "mode": "set",
           "iconId": 6,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
@@ -533,42 +569,51 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
           "mode": "set",
           "iconId": 17,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-11",
-      "name": "11 · Verse 1",
+      "name": "11 · Pre-Chorus 1",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
           "mode": "set",
           "iconId": 0,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
           "mode": "set",
-          "iconId": 1,
-          "muteRanges": [
-            {
-              "start": 880,
-              "end": 1000
-            }
-          ]
+          "iconId": 4,
+          "muteRanges": []
         },
         {
           "slotIndex": 2,
@@ -578,48 +623,62 @@
         },
         {
           "slotIndex": 3,
-          "mode": "set",
-          "iconId": 6,
-          "muteRanges": [
-            {
-              "start": 880,
-              "end": 1000
-            }
-          ]
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
         },
         {
           "slotIndex": 4,
           "mode": "set",
           "iconId": 13,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
           "mode": "set",
           "iconId": 17,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-12",
-      "name": "12 · Pre-Chorus",
+      "name": "12 · Pre-Chorus 2",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
@@ -640,46 +699,50 @@
         },
         {
           "slotIndex": 3,
+          "mode": "clear",
+          "iconId": null,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
           "mode": "set",
-          "iconId": 7,
+          "iconId": 13,
           "muteRanges": [
             {
-              "start": 880,
+              "start": 0,
               "end": 1000
             }
           ]
         },
         {
-          "slotIndex": 4,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
-        },
-        {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
           "mode": "set",
-          "iconId": 17,
+          "iconId": 18,
           "muteRanges": [
             {
-              "start": 880,
-              "end": 1000
+              "start": 0,
+              "end": 960
             }
           ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-13",
-      "name": "13 · Chorus 1",
+      "name": "13 · Chorus 1A",
       "repeat": 1,
       "slots": [
         {
@@ -725,13 +788,12 @@
           "muteRanges": []
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-14",
-      "name": "14 · Chorus 1",
+      "name": "14 · Chorus 1B",
       "repeat": 1,
       "slots": [
         {
@@ -774,16 +836,20 @@
           "slotIndex": 6,
           "mode": "set",
           "iconId": 18,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-15",
-      "name": "15 · Chorus 1",
+      "name": "15 · Chorus Instrumental",
       "repeat": 1,
       "slots": [
         {
@@ -814,7 +880,12 @@
           "slotIndex": 4,
           "mode": "set",
           "iconId": 12,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
@@ -826,29 +897,43 @@
           "slotIndex": 6,
           "mode": "set",
           "iconId": 18,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-16",
-      "name": "16 · Chorus 1",
+      "name": "16 · Break 1",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
           "mode": "set",
           "iconId": 0,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
           "mode": "set",
           "iconId": 2,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -858,60 +943,74 @@
         },
         {
           "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
+          "mode": "set",
+          "iconId": 5,
           "muteRanges": []
         },
         {
           "slotIndex": 4,
           "mode": "set",
-          "iconId": 12,
-          "muteRanges": [
-            {
-              "start": 880,
-              "end": 1000
-            }
-          ]
+          "iconId": 10,
+          "muteRanges": []
         },
         {
           "slotIndex": 5,
           "mode": "set",
           "iconId": 15,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
           "mode": "set",
           "iconId": 18,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-17",
-      "name": "17 · Break 1",
+      "name": "17 · Break 2",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
-          "mode": "clear",
-          "iconId": null,
+          "mode": "set",
+          "iconId": 3,
           "muteRanges": []
         },
         {
           "slotIndex": 2,
           "mode": "set",
           "iconId": 8,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 3,
@@ -927,37 +1026,56 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-18",
-      "name": "18 · Break 1",
+      "name": "18 · Break 3",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 3,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -969,7 +1087,12 @@
           "slotIndex": 3,
           "mode": "set",
           "iconId": 5,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
@@ -979,36 +1102,45 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-19",
-      "name": "19 · Break 2",
+      "name": "19 · Build-up 1",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
+          "mode": "set",
+          "iconId": 0,
           "muteRanges": []
         },
         {
           "slotIndex": 1,
           "mode": "set",
-          "iconId": 3,
+          "iconId": 4,
           "muteRanges": []
         },
         {
@@ -1021,7 +1153,12 @@
           "slotIndex": 3,
           "mode": "set",
           "iconId": 5,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
@@ -1031,42 +1168,46 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-20",
-      "name": "20 · Break 2",
+      "name": "20 · Build-up 2",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
+          "mode": "set",
+          "iconId": 0,
           "muteRanges": []
         },
         {
           "slotIndex": 1,
           "mode": "set",
-          "iconId": 3,
-          "muteRanges": [
-            {
-              "start": 880,
-              "end": 1000
-            }
-          ]
+          "iconId": 4,
+          "muteRanges": []
         },
         {
           "slotIndex": 2,
@@ -1078,7 +1219,12 @@
           "slotIndex": 3,
           "mode": "set",
           "iconId": 5,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
@@ -1088,24 +1234,33 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-21",
-      "name": "21 · Build-up 1",
+      "name": "21 · Build-up 3",
       "repeat": 1,
       "slots": [
         {
@@ -1129,7 +1284,7 @@
         {
           "slotIndex": 3,
           "mode": "set",
-          "iconId": 5,
+          "iconId": 6,
           "muteRanges": []
         },
         {
@@ -1140,24 +1295,33 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-22",
-      "name": "22 · Build-up 1",
+      "name": "22 · Build-up 4",
       "repeat": 1,
       "slots": [
         {
@@ -1181,13 +1345,8 @@
         {
           "slotIndex": 3,
           "mode": "set",
-          "iconId": 5,
-          "muteRanges": [
-            {
-              "start": 880,
-              "end": 1000
-            }
-          ]
+          "iconId": 6,
+          "muteRanges": []
         },
         {
           "slotIndex": 4,
@@ -1197,24 +1356,33 @@
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 18,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-23",
-      "name": "23 · Build-up 2",
+      "name": "23 · Pre-Climax",
       "repeat": 1,
       "slots": [
         {
@@ -1227,7 +1395,12 @@
           "slotIndex": 1,
           "mode": "set",
           "iconId": 4,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -1238,35 +1411,49 @@
         {
           "slotIndex": 3,
           "mode": "set",
-          "iconId": 9,
+          "iconId": 6,
           "muteRanges": []
         },
         {
           "slotIndex": 4,
           "mode": "set",
           "iconId": 10,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 960
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-24",
-      "name": "24 · Build-up 2",
+      "name": "24 · Climax 1A",
       "repeat": 1,
       "slots": [
         {
@@ -1278,10 +1465,315 @@
         {
           "slotIndex": 1,
           "mode": "set",
-          "iconId": 4,
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": []
+        }
+      ],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-25",
+      "name": "25 · Climax 1B",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": [
+            {
+              "start": 960,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-26",
+      "name": "26 · Climax Instrumental 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-27",
+      "name": "27 · Climax Instrumental 2",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-28",
+      "name": "28 · Climax Finale Instrumental",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 2,
+          "mode": "set",
+          "iconId": 8,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 3,
+          "mode": "set",
+          "iconId": 6,
           "muteRanges": [
             {
               "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 4,
+          "mode": "set",
+          "iconId": 14,
+          "muteRanges": [
+            {
+              "start": 880,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        }
+      ],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "ac-29",
+      "name": "29 · Outro 1",
+      "repeat": 1,
+      "slots": [
+        {
+          "slotIndex": 0,
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
+        },
+        {
+          "slotIndex": 1,
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": [
+            {
+              "start": 0,
               "end": 1000
             }
           ]
@@ -1298,7 +1790,7 @@
           "iconId": 9,
           "muteRanges": [
             {
-              "start": 880,
+              "start": 0,
               "end": 1000
             }
           ]
@@ -1306,307 +1798,56 @@
         {
           "slotIndex": 4,
           "mode": "set",
-          "iconId": 10,
+          "iconId": 11,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 5,
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": []
+        },
+        {
+          "slotIndex": 6,
+          "mode": "set",
+          "iconId": 19,
           "muteRanges": [
             {
-              "start": 880,
+              "start": 0,
               "end": 1000
             }
           ]
-        },
-        {
-          "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 6,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
         }
       ],
-      "focusRanges": [],
-      "soloRanges": [],
-      "bonus": false
-    },
-    {
-      "id": "ac-25",
-      "name": "25 · Climax 1",
-      "repeat": 1,
-      "slots": [
-        {
-          "slotIndex": 0,
-          "mode": "set",
-          "iconId": 0,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 1,
-          "mode": "set",
-          "iconId": 1,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 2,
-          "mode": "set",
-          "iconId": 8,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 4,
-          "mode": "set",
-          "iconId": 14,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 5,
-          "mode": "set",
-          "iconId": 15,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 6,
-          "mode": "set",
-          "iconId": 19,
-          "muteRanges": []
-        }
-      ],
-      "focusRanges": [],
-      "soloRanges": [],
-      "bonus": false
-    },
-    {
-      "id": "ac-26",
-      "name": "26 · Climax 1",
-      "repeat": 1,
-      "slots": [
-        {
-          "slotIndex": 0,
-          "mode": "set",
-          "iconId": 0,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 1,
-          "mode": "set",
-          "iconId": 1,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 2,
-          "mode": "set",
-          "iconId": 8,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 4,
-          "mode": "set",
-          "iconId": 14,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 5,
-          "mode": "set",
-          "iconId": 15,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 6,
-          "mode": "set",
-          "iconId": 19,
-          "muteRanges": []
-        }
-      ],
-      "focusRanges": [],
-      "soloRanges": [],
-      "bonus": false
-    },
-    {
-      "id": "ac-27",
-      "name": "27 · Climax 1",
-      "repeat": 1,
-      "slots": [
-        {
-          "slotIndex": 0,
-          "mode": "set",
-          "iconId": 0,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 1,
-          "mode": "set",
-          "iconId": 1,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 2,
-          "mode": "set",
-          "iconId": 8,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 4,
-          "mode": "set",
-          "iconId": 14,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 5,
-          "mode": "set",
-          "iconId": 15,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 6,
-          "mode": "set",
-          "iconId": 19,
-          "muteRanges": []
-        }
-      ],
-      "focusRanges": [],
-      "soloRanges": [],
-      "bonus": false
-    },
-    {
-      "id": "ac-28",
-      "name": "28 · Climax 1",
-      "repeat": 1,
-      "slots": [
-        {
-          "slotIndex": 0,
-          "mode": "set",
-          "iconId": 0,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 1,
-          "mode": "set",
-          "iconId": 1,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 2,
-          "mode": "set",
-          "iconId": 8,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 4,
-          "mode": "set",
-          "iconId": 14,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 5,
-          "mode": "set",
-          "iconId": 15,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 6,
-          "mode": "set",
-          "iconId": 19,
-          "muteRanges": []
-        }
-      ],
-      "focusRanges": [],
-      "soloRanges": [],
-      "bonus": false
-    },
-    {
-      "id": "ac-29",
-      "name": "29 · Climax 2",
-      "repeat": 1,
-      "slots": [
-        {
-          "slotIndex": 0,
-          "mode": "set",
-          "iconId": 0,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 1,
-          "mode": "set",
-          "iconId": 1,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 2,
-          "mode": "set",
-          "iconId": 8,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 3,
-          "mode": "set",
-          "iconId": 6,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 4,
-          "mode": "set",
-          "iconId": 14,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 5,
-          "mode": "set",
-          "iconId": 15,
-          "muteRanges": []
-        },
-        {
-          "slotIndex": 6,
-          "mode": "set",
-          "iconId": 19,
-          "muteRanges": []
-        }
-      ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-30",
-      "name": "30 · Climax 2",
+      "name": "30 · Outro 2",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
           "mode": "set",
           "iconId": 0,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
           "mode": "set",
           "iconId": 1,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -1617,19 +1858,19 @@
         {
           "slotIndex": 3,
           "mode": "set",
-          "iconId": 6,
-          "muteRanges": []
+          "iconId": 9,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
           "mode": "set",
-          "iconId": 14,
-          "muteRanges": [
-            {
-              "start": 880,
-              "end": 1000
-            }
-          ]
+          "iconId": 11,
+          "muteRanges": []
         },
         {
           "slotIndex": 5,
@@ -1640,35 +1881,44 @@
         {
           "slotIndex": 6,
           "mode": "set",
-          "iconId": 19,
+          "iconId": 16,
           "muteRanges": [
             {
-              "start": 880,
-              "end": 1000
+              "start": 0,
+              "end": 960
             }
           ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-31",
-      "name": "31 · Outro 1",
+      "name": "31 · Outro 3",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -1678,21 +1928,36 @@
         },
         {
           "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 9,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
           "mode": "set",
           "iconId": 11,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
           "mode": "set",
           "iconId": 15,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
@@ -1701,78 +1966,121 @@
           "muteRanges": []
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-32",
-      "name": "32 · Outro 1",
+      "name": "32 · Outro 4",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
           "mode": "set",
           "iconId": 8,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 9,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
           "mode": "set",
           "iconId": 11,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
           "mode": "set",
           "iconId": 15,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
           "mode": "set",
           "iconId": 16,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 960,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-33",
-      "name": "33 · Outro 2",
+      "name": "33 · Outro 5",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -1782,82 +2090,135 @@
         },
         {
           "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 9,
+          "muteRanges": [
+            {
+              "start": 999,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 11,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
           "mode": "set",
           "iconId": 16,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     },
     {
       "id": "ac-34",
-      "name": "34 · Outro 2",
+      "name": "34 · Outro 6",
       "repeat": 1,
       "slots": [
         {
           "slotIndex": 0,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 0,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 1,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
           "mode": "set",
           "iconId": 8,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 969,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 3,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 9,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 4,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 11,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
-          "mode": "clear",
-          "iconId": null,
-          "muteRanges": []
+          "mode": "set",
+          "iconId": 15,
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 6,
           "mode": "set",
           "iconId": 16,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 969,
+              "end": 1000
+            }
+          ]
         }
       ],
-      "focusRanges": [],
       "soloRanges": [],
       "bonus": false
     }
