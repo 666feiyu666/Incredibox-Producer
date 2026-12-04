@@ -55,7 +55,6 @@ export interface CyclePoint {
   unit: number;
   stage: DesiredSlotState[];
   changes: StageChange[];
-  focusSlotIndex: number | null;
 }
 
 export interface CyclePlan {
@@ -229,27 +228,25 @@ function resolvedIconConflicts(stage: DesiredStage, occurrence: CycleOccurrence)
 }
 
 /**
- * 「突出/独奏指向解析后非空的槽位」：`hold` 槽位在无上一轮（或上一轮为空）时解析为空，
- * 作为突出/独奏目标是无效的（`set` 恒非空、`clear` 已在 validateComposition 里报错）。
+ * 「独奏指向解析后非空的槽位」：`hold` 槽位在无上一轮（或上一轮为空）时解析为空，
+ * 作为独奏目标是无效的（`set` 恒非空、`clear` 已在 validateComposition 里报错）。
  */
 function resolvedEmptyTargets(clip: CycleClip, stage: DesiredStage, occurrence: CycleOccurrence): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const isEmpty = (slotIndex: number): boolean => stage.slots[slotIndex]?.iconId === null;
-  const push = (kind: 'focus' | 'solo', slotIndex: number, at: number) => {
-    const slot = slotOf(clip, slotIndex);
-    if (slot?.mode !== 'hold' || !isEmpty(slotIndex)) return;
+  for (const range of clip.soloRanges) {
+    const slot = slotOf(clip, range.slotIndex);
+    if (slot?.mode !== 'hold' || !isEmpty(range.slotIndex)) continue;
     issues.push({
       severity: 'error',
-      code: kind === 'focus' ? 'focus-target-empty-resolved' : 'solo-target-empty-resolved',
-      message: `${kind === 'focus' ? '突出' : '独奏'}指向槽位 ${slotIndex + 1}，但该槽位本轮「沿用」后为空`,
+      code: 'solo-target-empty-resolved',
+      message: `独奏指向槽位 ${range.slotIndex + 1}，但该槽位本轮「沿用」后为空`,
       clipId: occurrence.clipId,
       repeatIndex: occurrence.repeatIndex,
-      slotIndex,
-      at,
+      slotIndex: range.slotIndex,
+      at: range.start,
     });
-  };
-  for (const range of clip.focusRanges) push('focus', range.slotIndex, range.start);
-  for (const range of clip.soloRanges) push('solo', range.slotIndex, range.start);
+  }
   return issues;
 }
 
@@ -298,7 +295,6 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
         unit: 0,
         stage: startStage.slots,
         changes: boundaryChanges,
-        focusSlotIndex: startStage.focusSlotIndex,
       },
     ];
 
@@ -310,7 +306,6 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
         unit,
         stage: evaluated.slots,
         changes: diffStages(cursor, evaluated.slots),
-        focusSlotIndex: evaluated.focusSlotIndex,
       });
       cursor = evaluated.slots;
     }

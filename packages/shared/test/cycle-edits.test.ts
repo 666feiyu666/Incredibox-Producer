@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_CLIP_REPEAT,
   addClip,
-  addFocusRange,
   addMuteRange,
   duplicateClip,
   emptyClip,
@@ -14,7 +13,6 @@ import {
   removeClip,
   serializeComposition,
   setClipRepeat,
-  setFocusRanges,
   setSlotMode,
   setSoloRanges,
   setSlotMuteRanges,
@@ -134,18 +132,15 @@ describe('重复次数与展开', () => {
 });
 
 describe('槽位与区间编辑', () => {
-  it('清空音色会同时清理该槽位静音区间和指向它的突出区间（一次事务）', () => {
+  it('清空音色会同时清理该槽位的静音区间（一次事务）', () => {
     const project = composition([
       clipWith([[0, 0], [2, 10]], { mutes: { 0: [{ start: 0, end: 500 }] } }),
     ]);
-    const withFocus = setFocusRanges(project, 'clip-a', [{ start: 100, end: 200, slotIndex: 0 }]);
-    expect(withFocus.accepted).toBe(true);
-    const cleared = setSlotMode(withFocus.composition, 'clip-a', 0, 'clear');
+    const cleared = setSlotMode(project, 'clip-a', 0, 'clear');
     expect(cleared.accepted).toBe(true);
     const slot = cleared.composition.clips[0]!.slots[0]!;
     expect(slot.iconId).toBeNull();
     expect(slot.muteRanges).toEqual([]);
-    expect(cleared.composition.clips[0]!.focusRanges).toEqual([]);
   });
 
   it('替换为另一个音色时保留时间修饰', () => {
@@ -209,23 +204,6 @@ describe('槽位与区间编辑', () => {
     const result = muteWholeCycle(project, 'clip-a', 0);
     expect(result.composition.clips[0]!.slots[0]!.muteRanges).toEqual([{ start: 0, end: 1000 }]);
   });
-
-  it('突出不同目标重叠会被拒绝并指出冲突位置', () => {
-    const project = composition([clipWith([[0, 0], [1, 2]])]);
-    const first = addFocusRange(project, 'clip-a', { start: 0, end: 300 }, 0);
-    expect(first.accepted).toBe(true);
-    const conflict = addFocusRange(first.composition, 'clip-a', { start: 200, end: 400 }, 1);
-    expect(conflict.accepted).toBe(false);
-    expect(conflict.issues[0]).toMatchObject({ code: 'focus-overlap', at: 200 });
-  });
-
-  it('同目标相邻突出区间自动合并', () => {
-    const project = composition([clipWith([[0, 0]])]);
-    const first = addFocusRange(project, 'clip-a', { start: 0, end: 200 }, 0);
-    const second = addFocusRange(first.composition, 'clip-a', { start: 200, end: 400 }, 0);
-    expect(second.accepted).toBe(true);
-    expect(second.composition.clips[0]!.focusRanges).toEqual([{ start: 0, end: 400, slotIndex: 0 }]);
-  });
 });
 
 describe('v2 序列化往返（严格解析）', () => {
@@ -234,14 +212,14 @@ describe('v2 序列化往返（严格解析）', () => {
       clipWith([[0, 0], [1, 2]], { mutes: { 0: [{ start: 500, end: 750 }] }, repeat: 2, id: 'a', name: 'A' }),
       clipWith([[2, 10]], { id: 'b', name: 'B' }),
     ]);
-    const withFocus = setFocusRanges(project, 'b', [{ start: 100, end: 200, slotIndex: 2 }]).composition;
-    const json = serializeComposition(withFocus);
+    const withSolo = setSoloRanges(project, 'b', [{ start: 100, end: 200, slotIndex: 2 }]).composition;
+    const json = serializeComposition(withSolo);
     const parsed = parseComposition(JSON.parse(json));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(serializeComposition(parsed.project)).toBe(json);
     expect(totalCycleCount(parsed.project)).toBe(3);
-    expect(parsed.project.clips[1]!.focusRanges).toEqual([{ start: 100, end: 200, slotIndex: 2 }]);
+    expect(parsed.project.clips[1]!.soloRanges).toEqual([{ start: 100, end: 200, slotIndex: 2 }]);
   });
 
   it('更高 schemaVersion 被拒绝，不退回空作品', () => {
@@ -319,12 +297,14 @@ describe('独奏区间编辑', () => {
     expect(parsed.project.clips[0]!.soloRanges).toEqual([{ start: 250, end: 500, slotIndex: 1 }]);
   });
 
-  it('独奏与突出重叠被拒绝', () => {
-    const project = composition([clipWith([[0, 0]])]);
-    const withFocus = setFocusRanges(project, 'clip-a', [{ start: 0, end: 500, slotIndex: 0 }]);
-    const result = setSoloRanges(withFocus.composition, 'clip-a', [{ start: 250, end: 750, slotIndex: 0 }]);
+  it('不同目标的独奏区间重叠被拒绝', () => {
+    const project = composition([clipWith([[0, 0], [1, 2]])]);
+    const result = setSoloRanges(project, 'clip-a', [
+      { start: 0, end: 300, slotIndex: 0 },
+      { start: 200, end: 400, slotIndex: 1 },
+    ]);
     expect(result.accepted).toBe(false);
-    expect(result.issues[0]?.code).toBe('solo-focus-overlap');
+    expect(result.issues[0]?.code).toBe('solo-overlap');
   });
 
   it('撤下槽位时清理指向它的独奏区间', () => {

@@ -7,7 +7,6 @@ import {
   parseInstructionId,
   planExecution,
   planToLegacyProject,
-  setFocusRanges,
   setSlotMuteRanges,
   emptyClip,
   emptyComposition,
@@ -20,7 +19,6 @@ function clipWith(
   icons: Array<[number, number]>,
   options: {
     mutes?: Record<number, { start: number; end: number }[]>;
-    focus?: Array<{ start: number; end: number; slotIndex: number }>;
     repeat?: number;
     id?: string;
     name?: string;
@@ -38,7 +36,6 @@ function clipWith(
   for (const [slotIndex, ranges] of Object.entries(options.mutes ?? {})) {
     clip.slots.find((s) => s.slotIndex === Number(slotIndex))!.muteRanges = ranges;
   }
-  clip.focusRanges = options.focus ?? [];
   return clip;
 }
 
@@ -73,7 +70,6 @@ function acceptanceProject(): CycleComposition {
     id: 'b',
     name: 'B',
     mutes: { 2: [{ start: 0, end: 500 }], 0: [{ start: 750, end: 1000 }] },
-    focus: [{ start: 500, end: 625, slotIndex: 2 }],
   });
   const c = emptyClip('C', 'c');
   // C 是「全空片段」：七个槽位显式撤下，否则新建槽位默认「沿用上一轮」
@@ -140,7 +136,7 @@ describe('边界复位与差量', () => {
     const plan = compileComposition(project);
     const b = plan.cycles[2]!;
     const c = plan.cycles[3]!;
-    expect(b.points.map((p) => p.unit)).toEqual([0, 500, 625, 750]);
+    expect(b.points.map((p) => p.unit)).toEqual([0, 500, 750]);
     // B 结束在「槽位 0 静音」；C 空场起点是清的，但不产生多余的瞬时解除静音
     expect(changeLabels(c.boundaryChanges)).toEqual(['clear0', 'clear1', 'clear2']);
   });
@@ -157,45 +153,6 @@ describe('边界复位与差量', () => {
     expect(changeLabels(point.changes)).toEqual(['mute1', 'unmute0']);
     expect(point.stage[0]).toMatchObject({ muted: false, audible: true });
     expect(point.stage[1]).toMatchObject({ muted: true, audible: false });
-  });
-});
-
-describe('突出编译成静音掩码', () => {
-  it('突出区间内其余角色被静音，结束后按公式重算', () => {
-    const project = acceptanceProject();
-    const plan = compileComposition(project);
-    const b = plan.cycles[2]!;
-    const at500 = b.points.find((p) => p.unit === 500)!;
-    expect(at500.focusSlotIndex).toBe(2);
-    expect(changeLabels(at500.changes)).toEqual(['mute0', 'mute1', 'unmute2']);
-    const at625 = b.points.find((p) => p.unit === 625)!;
-    expect(at625.focusSlotIndex).toBeNull();
-    expect(changeLabels(at625.changes)).toEqual(['unmute0', 'unmute1']);
-    // 不使用原生 SOLO：所有指令都是 equip/clear/mute/unmute
-    expect(plan.instructions.every((i) => ['equip', 'clear', 'mute', 'unmute'].includes(i.kind))).toBe(true);
-  });
-
-  it('突出目标自身静音时会变成全场静音', () => {
-    const project = composition([
-      clipWith([[0, 0], [1, 2]], {
-        mutes: { 1: [{ start: 0, end: 1000 }] },
-        focus: [{ start: 0, end: 500, slotIndex: 1 }],
-        id: 'a',
-      }),
-    ]);
-    const plan = compileComposition(project);
-    const start = plan.cycles[0]!.points[0]!;
-    expect(start.stage.filter((s) => s.audible)).toHaveLength(0);
-  });
-
-  it('Focus 只通过掩码表达，不产生 SOLO 事件', () => {
-    const project = composition([
-      clipWith([[0, 0], [1, 2]], { focus: [{ start: 100, end: 200, slotIndex: 0 }], id: 'a' }),
-    ]);
-    const plan = compileComposition(project);
-    const legacy = planToLegacyProject(plan, project);
-    expect(legacy.events.some((e) => e.action === 'SOLO')).toBe(false);
-    expect(legacy.events.some((e) => e.action === 'MUTE')).toBe(true);
   });
 });
 
@@ -297,8 +254,6 @@ describe('旧事件管线桥接', () => {
       (e) => e.bar === 3 && e.action === 'MUTE' && e.slotIndex === 0 && e.beat === 7,
     )!;
     expect(muteSlot0Tail.beat).toBeCloseTo(7, 6);
-    const focusStart = legacy.events.filter((e) => e.bar === 3 && e.beat === 5);
-    expect(focusStart.map((e) => `${e.action}${e.slotIndex}`).sort()).toEqual(['MUTE0', 'MUTE1', 'UNMUTE2']);
     // u=1000 不生成「下一轮之前解除静音」的独立事件
     expect(legacy.events.some((e) => e.beat >= 9)).toBe(false);
     // 清空是队列机制：第 4 轮（C）的空位清空在上一轮尾部提前排队
@@ -375,12 +330,9 @@ describe('设备执行规划（先检查再执行）', () => {
   it('编辑后残留问题不会改变已编译计划（快照不可变）', () => {
     const project = acceptanceProject();
     const plan = compileComposition(project);
-    const edited = setSlotMuteRanges(setFocusRanges(project, 'b', []).composition, 'b', 0, [
-      { start: 0, end: 1000 },
-    ]).composition;
+    const edited = setSlotMuteRanges(project, 'b', 0, [{ start: 0, end: 1000 }]).composition;
     expect(edited.clips[1]!.slots[0]!.muteRanges).toEqual([{ start: 0, end: 1000 }]);
     expect(plan.snapshot.clips[1]!.slots[0]!.muteRanges).toEqual([{ start: 750, end: 1000 }]);
-    expect(plan.snapshot.clips[1]!.focusRanges).toHaveLength(1);
   });
 });
 

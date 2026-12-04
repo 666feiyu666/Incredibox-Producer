@@ -6,7 +6,6 @@ import {
   type CycleRange,
   type CycleSlot,
   type CycleSlotMode,
-  type FocusRange,
   type SoloRange,
   type ValidationIssue,
 } from './cycle-project.ts';
@@ -40,11 +39,6 @@ export function serializeComposition(project: CycleComposition): string {
           mode: slot.mode,
           iconId: slot.iconId,
           muteRanges: slot.muteRanges.map((range) => ({ start: range.start, end: range.end })),
-        })),
-        focusRanges: clip.focusRanges.map((range) => ({
-          start: range.start,
-          end: range.end,
-          slotIndex: range.slotIndex,
         })),
         soloRanges: clip.soloRanges.map((range) => ({
           start: range.start,
@@ -146,7 +140,6 @@ export function parseComposition(raw: unknown): CompositionParseResult {
     if (typeof rawClip.name !== 'string') return fail('clip-name', `片段 ${rawClip.id} 的 name 必须是字符串`);
     if (typeof rawClip.repeat !== 'number') return fail('clip-repeat', `片段 ${rawClip.id} 的 repeat 必须是数字`);
     if (!Array.isArray(rawClip.slots)) return fail('slot-count', `片段 ${rawClip.id} 缺少 slots 数组`);
-    if (!Array.isArray(rawClip.focusRanges)) return fail('focus-missing', `片段 ${rawClip.id} 缺少 focusRanges 数组`);
 
     const slots: CycleSlot[] = [];
     for (const rawSlot of rawClip.slots) {
@@ -175,19 +168,7 @@ export function parseComposition(raw: unknown): CompositionParseResult {
       slots.push({ slotIndex: rawSlot.slotIndex, mode, iconId, muteRanges });
     }
 
-    const focusRanges: FocusRange[] = [];
-    for (const rawRange of rawClip.focusRanges) {
-      if (
-        !isRecord(rawRange) ||
-        typeof rawRange.start !== 'number' ||
-        typeof rawRange.end !== 'number' ||
-        typeof rawRange.slotIndex !== 'number'
-      ) {
-        return fail('focus-bounds', `片段 ${rawClip.id} 的突出区间格式非法`);
-      }
-      focusRanges.push({ start: rawRange.start, end: rawRange.end, slotIndex: rawRange.slotIndex });
-    }
-
+    // 旧的 focusRanges（突出）字段已被移除：存在时静默忽略，不迁移、不报错。
     // soloRanges 是后加字段：旧作品没有时按空数组处理（向后兼容）
     const soloRanges: SoloRange[] = [];
     if (rawClip.soloRanges !== undefined) {
@@ -205,7 +186,7 @@ export function parseComposition(raw: unknown): CompositionParseResult {
       }
     }
 
-    clips.push({ id: rawClip.id, name: rawClip.name, repeat: rawClip.repeat, slots, focusRanges, soloRanges, bonus: rawClip.bonus === true });
+    clips.push({ id: rawClip.id, name: rawClip.name, repeat: rawClip.repeat, slots, soloRanges, bonus: rawClip.bonus === true });
   }
 
   const project: CycleComposition = {

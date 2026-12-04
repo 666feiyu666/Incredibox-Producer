@@ -137,7 +137,7 @@ export function Arrangement({
                     {summary.holdSlots.length > 0 && ` · 沿用 ${summary.holdSlots.length}`}
                   </div>
                   <div>
-                    静音 {summary.muteRangeCount} 段 · 突出 {summary.focusRangeCount} 段
+                    静音 {summary.muteRangeCount} 段 · 独奏 {summary.soloRangeCount} 段
                   </div>
                   <div>× {clip.repeat} 轮</div>
                 </div>

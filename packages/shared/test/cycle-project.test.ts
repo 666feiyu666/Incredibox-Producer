@@ -9,7 +9,6 @@ import {
   emptyClip,
   emptyComposition,
   evaluateClipAt,
-  normalizeFocusRanges,
   normalizeRanges,
   secToUnits,
   silentTailUnits,
@@ -19,12 +18,11 @@ import {
   type CycleClip,
   type CycleComposition,
   type CycleRange,
-  type FocusRange,
 } from '../src/index.ts';
 
 function clipWith(
   icons: Array<[number, number]>,
-  options: { mutes?: Record<number, CycleRange[]>; focus?: FocusRange[]; repeat?: number; id?: string; name?: string } = {},
+  options: { mutes?: Record<number, CycleRange[]>; repeat?: number; id?: string; name?: string } = {},
 ): CycleClip {
   const clip = emptyClip(options.name ?? '片段', options.id ?? 'clip-a');
   clip.repeat = options.repeat ?? 1;
@@ -39,7 +37,6 @@ function clipWith(
     const slot = clip.slots.find((s) => s.slotIndex === Number(slotIndex))!;
     slot.muteRanges = ranges;
   }
-  clip.focusRanges = options.focus ?? [];
   return clip;
 }
 
@@ -84,18 +81,6 @@ describe('区间语义（半开区间 + 归一化）', () => {
     const normalized = normalizeRanges([{ start: 300, end: 300 }]);
     expect(normalized).toEqual([{ start: 300, end: 300 }]);
   });
-
-  it('同目标突出区间合并，不同目标保留（由校验报冲突）', () => {
-    const merged = normalizeFocusRanges([
-      { start: 0, end: 200, slotIndex: 1 },
-      { start: 200, end: 300, slotIndex: 1 },
-      { start: 400, end: 500, slotIndex: 2 },
-    ]);
-    expect(merged).toEqual([
-      { start: 0, end: 300, slotIndex: 1 },
-      { start: 400, end: 500, slotIndex: 2 },
-    ]);
-  });
 });
 
 describe('秒 ↔ 归一化单位（时间契约）', () => {
@@ -127,28 +112,16 @@ describe('秒 ↔ 归一化单位（时间契约）', () => {
 describe('求得期望状态（叠加规则）', () => {
   const clip = clipWith([[0, 0], [1, 2], [2, 10]], {
     mutes: { 2: [{ start: 0, end: 500 }] },
-    focus: [{ start: 400, end: 600, slotIndex: 1 }],
   });
 
-  it('突出期间只有目标可听，静音优先', () => {
-    const before = evaluateClipAt(clip, 0);
-    expect(before.slots[0]).toMatchObject({ audible: true, muted: false });
-    expect(before.slots[2]).toMatchObject({ audible: false, muted: true });
-    expect(before.focusSlotIndex).toBeNull();
-
-    const during = evaluateClipAt(clip, 400);
-    expect(during.focusSlotIndex).toBe(1);
-    expect(during.slots[0]).toMatchObject({ audible: false, muted: true });
-    expect(during.slots[1]).toMatchObject({ audible: true, muted: false });
-    // 槽位 2 自身静音 → 突出期间也不发声
-    expect(during.slots[2]).toMatchObject({ audible: false, muted: true });
-  });
-
-  it('突出结束后按公式重算，而不是无条件全部解除静音', () => {
-    const after = evaluateClipAt(clip, 600);
-    expect(after.focusSlotIndex).toBeNull();
-    expect(after.slots[0]).toMatchObject({ audible: true, muted: false });
+  it('自身静音在独奏结束后仍然保持，不会被无条件解除', () => {
+    const muted = evaluateClipAt(clip, 0);
+    expect(muted.slots[2]).toMatchObject({ audible: false, muted: true });
+    expect(muted.slots[0]).toMatchObject({ audible: true, muted: false });
+    // 静音是每槽位独立状态，结束一个区间不改变其它槽位
+    const after = evaluateClipAt(clip, 500);
     expect(after.slots[2]).toMatchObject({ audible: true, muted: false });
+    expect(after.slots[0]).toMatchObject({ audible: true, muted: false });
   });
 
   it('空槽位永远不可听、也不带静音掩码', () => {
@@ -176,23 +149,6 @@ describe('校验（不修正，只报告）', () => {
     expect(codes(validateComposition(project))).toContain('icon-duplicate');
   });
 
-  it('突出指向空槽位是 error', () => {
-    const project = composition([clipWith([[0, 0]], { focus: [{ start: 0, end: 100, slotIndex: 3 }] })]);
-    expect(codes(validateComposition(project))).toContain('focus-target-empty');
-  });
-
-  it('不同目标的突出区间重叠是 error', () => {
-    const project = composition([
-      clipWith([[0, 0], [1, 2]], {
-        focus: [
-          { start: 0, end: 300, slotIndex: 0 },
-          { start: 200, end: 400, slotIndex: 1 },
-        ],
-      }),
-    ]);
-    expect(codes(validateComposition(project))).toContain('focus-overlap');
-  });
-
   it('「撤下」的槽位带静音区间是 error', () => {
     const clip = emptyClip('空', 'clip-empty');
     clip.slots[2]!.mode = 'clear';
@@ -213,15 +169,6 @@ describe('校验（不修正，只报告）', () => {
       clipWith([[0, 0]], { repeat: 64, id: `clip-${i}`, name: `c${i}` }),
     );
     expect(codes(validateComposition(composition(many)))).toContain('cycles-overflow');
-  });
-
-  it('突出目标自身被静音只给 warning，不擅自取消作者的静音', () => {
-    const project = composition([
-      clipWith([[0, 0]], { mutes: { 0: [{ start: 0, end: 1000 }] }, focus: [{ start: 100, end: 200, slotIndex: 0 }] }),
-    ]);
-    const issues = validateComposition(project);
-    expect(codes(issues)).toContain('focus-all-muted');
-    expect(issues.find((i) => i.code === 'focus-all-muted')?.severity).toBe('warning');
   });
 
   it('参考时长未确认时是 warning，正式播放要求时升级为 error', () => {
@@ -283,10 +230,11 @@ describe('独奏 Solo', () => {
     expect(stage.slots[0]!.muted).toBe(false);
   });
 
-  it('独奏与突出同位置重叠会被校验报告', () => {
-    const clip = clipWith([[0, 0]], { focus: [{ start: 0, end: 500, slotIndex: 0 }] });
-    clip.soloRanges = [{ start: 250, end: 750, slotIndex: 0 }];
-    const codes = validateComposition(composition([clip])).map((i) => i.code);
-    expect(codes).toContain('solo-focus-overlap');
+  it('独奏目标自身被静音只给 warning，不擅自取消作者的静音', () => {
+    const clip = clipWith([[0, 0]], { mutes: { 0: [{ start: 0, end: 1000 }] } });
+    clip.soloRanges = [{ start: 100, end: 200, slotIndex: 0 }];
+    const issues = validateComposition(composition([clip]));
+    expect(codes(issues)).toContain('solo-all-muted');
+    expect(issues.find((i) => i.code === 'solo-all-muted')?.severity).toBe('warning');
   });
 });

@@ -4,6 +4,7 @@ import {
   SIM_CAPABILITIES,
   VERSION_PRESETS,
   addClip,
+  beatsPerCycleFor,
   blockingIssues,
   cloneComposition,
   compileComposition,
@@ -18,7 +19,6 @@ import {
   setClipBonus,
   setClipName,
   setClipRepeat,
-  setFocusRanges,
   setSlotMode,
   setSlotMuteRanges,
   setSoloRanges,
@@ -29,7 +29,6 @@ import {
   type CycleComposition,
   type CycleRange,
   type CycleSlotMode,
-  type FocusRange,
   type SoloRange,
   type RuntimeOptions,
   type ValidationIssue,
@@ -167,21 +166,6 @@ export function CycleWorkspace({
   const updateMutes = useCallback(
     (clipId: string, slotIndex: number, ranges: CycleRange[]) => {
       store.update((current) => setSlotMuteRanges(current, clipId, slotIndex, ranges).composition, `静音区间 S${slotIndex + 1}`);
-    },
-    [store],
-  );
-
-  const updateFocus = useCallback(
-    (clipId: string, ranges: FocusRange[]) => {
-      const result = setFocusRanges(store.project, clipId, ranges);
-      if (!result.accepted) {
-        setBanner({ tone: 'rose', text: result.issues[0]?.message ?? '突出区间被拒绝' });
-        return;
-      }
-      store.update((current) => {
-        const applied = setFocusRanges(current, clipId, ranges);
-        return applied.accepted ? applied.composition : current;
-      }, '突出区间');
     },
     [store],
   );
@@ -544,13 +528,13 @@ export function CycleWorkspace({
               <CycleEditor
                 clip={selectedClip}
                 durationSec={durationSec}
+                beatsPerCycle={beatsPerCycleFor(project.versionId)}
                 snap={snap}
                 tool={tool}
                 onTool={setTool}
                 onToggleSnap={() => setSnap((v) => !v)}
                 onSetSlotMode={(slotIndex, mode, iconId) => setIcon(selectedClip.id, slotIndex, mode, iconId)}
                 onSetMutes={(slotIndex, ranges) => updateMutes(selectedClip.id, slotIndex, ranges)}
-                onSetFocus={(ranges) => updateFocus(selectedClip.id, ranges)}
                 onSetSolo={(ranges) => updateSolo(selectedClip.id, ranges)}
                 onToggleBonus={(bonus) => store.update((p) => setClipBonus(p, selectedClip.id, bonus), '片段 Bonus')}
                 issues={validation.filter((issue) => issue.clipId === selectedClip.id)}

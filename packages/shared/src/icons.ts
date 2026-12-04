@@ -97,3 +97,11 @@ export const VERSION_PRESETS: VersionPreset[] = [
   { id: 'V9_WeLikeToParty', label: 'V9 We Like to Party', bpm: 126, beatsPerBar: 16 },
   { id: 'SIM_Test', label: '模拟器测试曲目', bpm: 120, beatsPerBar: 8 },
 ];
+
+/**
+ * 一个循环的拍数基准：编辑时间轴把「1 循环 = 1 小节」划分为 `beatsPerBar` 拍。
+ * 未知版本回退 8 拍（不猜拍号，仅作时间轴刻度）。
+ */
+export function beatsPerCycleFor(versionId: string): number {
+  return VERSION_PRESETS.find((preset) => preset.id === versionId)?.beatsPerBar ?? 8;
+}
