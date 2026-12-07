@@ -7,14 +7,18 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { CycleComposition } from '@ic/shared';
+import type { CycleComposition, RecoveryEntry } from '@ic/shared';
 import {
   libraryPaths,
+  listRecoveryEntries,
   openLibrary,
   readManifestRaw,
+  readRecoveryEntry,
   rebuildLibrary,
+  restoreLibrary,
   type CommitRequest,
   type LibrarySession,
+  type RestoreRequest,
   type RestoreResult,
 } from './library-files.ts';
 
@@ -89,6 +93,35 @@ export class LibraryHost {
   /** 提交已成功但后续维护失败之类的非致命问题 */
   reportWarning(message: string): void {
     this.hooks.log?.('warn', message);
+  }
+
+  /** 恢复记录列表：不依赖可写会话（主清单损坏时也能看到） */
+  recoveryEntries(): RecoveryEntry[] {
+    return listRecoveryEntries(libraryPaths(this.dir));
+  }
+
+  /** 单条恢复记录详情：同样不依赖可写会话 */
+  recoveryDetail(id: string) {
+    return readRecoveryEntry(libraryPaths(this.dir), id);
+  }
+
+  /**
+   * 恢复：有写会话时走会话（锁内串行），主清单不可读时用独立入口重建。
+   * 恢复点属于另一个库身份也允许——恢复历史内容会以目标库身份产生新修订。
+   */
+  restoreRecovery(request: RestoreRequest): RestoreResult {
+    if (this.session) {
+      const result = this.session.restore(request);
+      if (result.ok) this.revision = result.revision;
+      return result;
+    }
+    const result = restoreLibrary({ dir: this.dir, request });
+    if (result.ok) {
+      this.failure = null;
+      this.revision = result.revision;
+      this.ensure();
+    }
+    return result;
   }
 
   /**
@@ -338,19 +371,21 @@ export function createLibraryApi(host: LibraryHost): LibraryApi {
   }
 
   function getRecoveries(res: ServerResponse): void {
-    const session = readyOr503(res);
-    if (!session) return;
+    // 不依赖可写会话：主清单损坏时恢复点列表仍要在界面上可用
     try {
-      sendJson(res, 200, { ok: true, root: host.dir, libraryId: session.libraryId, entries: session.recoveries() });
+      sendJson(res, 200, {
+        ok: true,
+        root: host.dir,
+        libraryId: host.status.libraryId ?? '',
+        entries: host.recoveryEntries(),
+      });
     } catch (error) {
       sendJson(res, 500, { ok: false, message: `读取恢复记录失败：${describeError(error)}` });
     }
   }
 
   function getRecovery(res: ServerResponse, id: string): void {
-    const session = readyOr503(res);
-    if (!session) return;
-    const result = session.readRecovery(id);
+    const result = host.recoveryDetail(id);
     if (!result.ok) return sendJson(res, 404, { ok: false, message: result.message });
     sendJson(res, 200, {
       ok: true,
@@ -375,27 +410,28 @@ export function createLibraryApi(host: LibraryHost): LibraryApi {
     if (typeof recoveryId !== 'string' || recoveryId === '') {
       return sendJson(res, 400, { ok: false, message: '缺少 recoveryId' });
     }
-    if (typeof baseRevision !== 'number' || !Number.isInteger(baseRevision) || baseRevision < 0) {
+    if (baseRevision !== undefined && (typeof baseRevision !== 'number' || !Number.isInteger(baseRevision) || baseRevision < 0)) {
       return sendJson(res, 400, { ok: false, message: 'baseRevision 必须是非负整数' });
     }
     if (typeof operationId !== 'string' || operationId === '') {
       return sendJson(res, 400, { ok: false, message: '缺少 operationId' });
     }
 
-    const session = readyOr503(res);
-    if (!session) return;
-    const result: RestoreResult = session.restore({ recoveryId, baseRevision, operationId });
-    host.noteRevision(result.ok ? result.revision : undefined);
+    const result = host.restoreRecovery({
+      recoveryId,
+      ...(typeof baseRevision === 'number' ? { baseRevision } : {}),
+      operationId,
+    });
     if (result.ok) {
       host.notifyCommitted({
-        libraryId: session.libraryId,
+        libraryId: host.status.libraryId ?? '',
         revision: result.revision,
         operationId: result.operationId,
         source: 'restore',
       });
       return sendJson(res, 200, result);
     }
-    const status = result.reason === 'conflict' || result.reason === 'library-mismatch' ? 409 : result.reason === 'not-found' ? 404 : 500;
+    const status = result.reason === 'conflict' ? 409 : result.reason === 'not-found' ? 404 : 500;
     sendJson(res, status, result);
   }
 
@@ -439,7 +475,6 @@ export function createLibraryApi(host: LibraryHost): LibraryApi {
         operationId: `rebuild-${Date.now()}`,
         source: 'rebuild',
       });
-      host.reportWarning(result.message);
     }
     sendJson(res, result.ok ? 200 : 500, result);
   }

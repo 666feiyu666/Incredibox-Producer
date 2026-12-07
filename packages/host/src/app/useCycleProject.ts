@@ -194,6 +194,8 @@ export interface CycleProjectStore {
   draftDiff: DraftDiff | null;
   /** 清除本机草稿（含其他标签页），用于显式清理 */
   clearLocalDrafts: () => Promise<ActionResult>;
+  /** 最近几次自己发起的提交标识（调试与集成测试用） */
+  ownOperationIds: string[];
   /** 采用实测/手填的循环时长（保留区间相对位置） */
   adoptDuration: (durationSec: number, source?: 'measured' | 'manual') => void;
   /** 项目库操作 */
@@ -277,6 +279,7 @@ function libraryFromSnapshot(snapshot: LibrarySnapshotResponse): ProjectLibrary 
 /** 库级失败（Bridge 未连接、目录占用、清单损坏…）：不是本次提交的内容问题 */
 const UNAVAILABLE_REASONS = new Set([
   'unreachable',
+  'incomplete-library',
   'locked',
   'access-denied',
   'needs-recovery',
@@ -378,6 +381,16 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   const timerRef = useRef<number | null>(null);
   const savingRef = useRef(false);
   const scheduleRef = useRef<(delay?: number) => void>(() => {});
+  /**
+   * 最近自己发起的操作标识：Bridge 的提交广播可能先于 HTTP 回执到达，
+   * 命中这里的广播是自己的提交，不能当成其他会话的冲突。
+   */
+  const ownOperationsRef = useRef<string[]>([]);
+  const [ownOperationIds, setOwnOperationIds] = useState<string[]>([]);
+  const rememberOperation = useCallback((operationId: string) => {
+    ownOperationsRef.current = [...ownOperationsRef.current.slice(-19), operationId];
+    setOwnOperationIds(ownOperationsRef.current.slice(-5));
+  }, []);
   /** 已提交过的作品内容：内容没变的项目只传标识，不重复上传正文 */
   const savedContentRef = useRef(new Map<string, string>());
 
@@ -479,10 +492,12 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
 
     savingRef.current = true;
     setSaveState('saving');
+    const operationId = newOperationId();
+    rememberOperation(operationId);
     const request = {
       libraryId: snapshot.libraryId,
       baseRevision: snapshot.baseRevision,
-      operationId: newOperationId(),
+      operationId,
       currentProjectId: snapshot.library.currentProjectId,
       projects: snapshot.library.projects.map((project) => {
         const raw = serializeComposition(project.composition);
@@ -512,6 +527,12 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       setLocation((prev) =>
         prev ? { ...prev, revision: outcome.revision ?? prev.revision } : prev,
       );
+      // runSave 开头的守卫已把 conflictRef 收窄为 null，这里按当前值重新读取
+      const pendingConflict = conflictRef.current as ConflictState | null;
+      if (pendingConflict && pendingConflict.storedRevision <= (outcome.revision ?? 0)) {
+        // 自己的提交已经落盘：之前基于广播的误判冲突可以解除
+        setConflictState(null);
+      }
       setSaveError(null);
       setSaveState(upToDate ? 'saved' : 'pending');
       // 拿到对应修订的回执后才清草稿
@@ -575,7 +596,12 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       applyDraft(nextState);
       // 先落浏览器草稿，再安排目录提交
       persistDraft(nextState);
-      setSaveState((prev) => (prev === 'blocked' || prev === 'conflict' ? prev : savingRef.current ? prev : 'pending'));
+      setSaveState((prev) => {
+        if (prev === 'blocked' || prev === 'conflict') return prev;
+        // 库不可用时编辑只可能落在浏览器草稿里，不能显示「待提交」
+        if (availabilityRef.current) return 'draft';
+        return savingRef.current ? prev : 'pending';
+      });
       if (!savingRef.current) scheduleSave();
     },
     [applyDraft, persistDraft, scheduleSave],
@@ -607,17 +633,64 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       setDraftDiff(null);
       // 目录内容已经采纳，本机草稿不再需要
       clearDraft(snapshot.libraryId);
+      // 记下最近一次的库内容：Bridge 不可用时首屏还能打开它
+      void draftStore.saveLibrary({
+        libraryId: snapshot.libraryId,
+        root: snapshot.root,
+        revision: snapshot.revision,
+        updatedAt: Date.now(),
+        library,
+      });
     },
-    [applyDraft, applyStack, clearDraft, setConflictState],
+    [applyDraft, applyStack, clearDraft, draftStore, setConflictState],
   );
 
   const loadLibrary = useCallback(async (): Promise<ActionResult> => {
     const result = await client.load();
     if (!result.ok) {
+      // S5：Bridge 不可用时用最近一次读到的库打开界面，编辑继续落在浏览器草稿里
+      const cached = await draftStore.loadLatestLibrary();
+      if (cached) {
+        applyDraft({
+          library: cached.library,
+          libraryId: cached.libraryId,
+          baseRevision: cached.revision,
+          seq: 0,
+          savedSeq: 0,
+          pendingCheckpoint: null,
+        });
+        applyStack(stackFor(cached.library, '本机缓存'));
+        setLocation({
+          kind: 'directory',
+          root: cached.root,
+          libraryId: cached.libraryId,
+          revision: cached.revision,
+          label: '本机缓存（Bridge 不可用）',
+        });
+        setAvailabilityState({ reason: result.reason, message: result.message, root: cached.root });
+        setLoadStateState('unavailable');
+        setSaveState('draft');
+        return {
+          ok: false,
+          message: `${result.message}（已用本机缓存打开 ${cached.library.projects.length} 个项目，编辑会保存在浏览器草稿）`,
+        };
+      }
       setAvailabilityState({ reason: result.reason, message: result.message, root: result.root ?? null });
       setLoadStateState('unavailable');
       setSaveState(draftRef.current.libraryId ? 'draft' : 'blocked');
       return { ok: false, message: result.message };
+    }
+    // S2：部分作品无法校验时不能采纳不完整列表，否则下一次普通提交会把它们从清单移除
+    if (result.snapshot.issues.length > 0) {
+      const first = result.snapshot.issues[0]!;
+      setAvailabilityState({
+        reason: 'incomplete-library',
+        message: `项目库里有 ${result.snapshot.issues.length} 个作品无法校验：${first.message}（普通提交已暂停，可用恢复点或重建处理）`,
+        root: result.snapshot.root,
+      });
+      setLoadStateState('unavailable');
+      setSaveState('blocked');
+      return { ok: false, message: `项目库读取不完整：${result.snapshot.issues.length} 个作品无法校验` };
     }
     setAvailabilityState(null);
     setLoadStateState('ready');
@@ -686,10 +759,10 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     setLoadStateState,
   ]);
 
-  // 首屏读取
+  // 首屏读取：只在挂载时读一次，之后的读取由冲突处理 / 广播 / 重试入口触发。
+  // 注意不能依赖 loadLibrary 本身，否则每次依赖变化都会重新读取。
   useEffect(() => {
-    void loadLibrary();
-    // 只在挂载时读一次；之后的读取由冲突处理 / 广播 / 重试入口触发
+    loadLibrary().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -761,11 +834,13 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
         timerRef.current = null;
       }
       // 页面可能马上卸载：keepalive 只保证“尽力发出”，结果不可依赖
+      const operationId = newOperationId();
+      rememberOperation(operationId);
       void client.commit(
         {
           libraryId: state.libraryId,
           baseRevision: state.baseRevision,
-          operationId: newOperationId(),
+          operationId,
           currentProjectId: state.library.currentProjectId,
           projects: state.library.projects.map((project) => ({
             projectId: project.projectId,
@@ -790,6 +865,24 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   // ---- 其他会话提交：干净状态重载，有草稿则进入冲突 ----
   useEffect(() => {
     if (!changeEvent) return;
+    if (ownOperationsRef.current.includes(changeEvent.operationId)) {
+      // 自己的提交：广播只是比回执先到，推进基准修订并解除可能的误判冲突
+      const state = draftRef.current;
+      if (changeEvent.revision > state.baseRevision) {
+        applyDraft({
+          ...state,
+          baseRevision: changeEvent.revision,
+          library: { ...state.library, revision: changeEvent.revision },
+        });
+        setLocation((prev) => (prev ? { ...prev, revision: changeEvent.revision } : prev));
+      }
+      if (conflictRef.current && conflictRef.current.storedRevision <= changeEvent.revision) {
+        setConflictState(null);
+        setSaveState((prev) => (prev === 'conflict' ? 'pending' : prev));
+        scheduleRef.current();
+      }
+      return;
+    }
     if (changeEvent.libraryId !== draftRef.current.libraryId) {
       // 目录被重建或换成另一个库：干净状态直接跟随，本地草稿保留并提示
       if (draftRef.current.libraryId === '') return;
@@ -917,10 +1010,13 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     const latest = libraryFromSnapshot(loaded.snapshot);
     const composition = projectRef.current;
     const { library } = addProject(latest, composition);
+    // 合入也是自己的一次提交：登记操作标识，广播先到时不会误判成冲突
+    const operationId = newOperationId();
+    rememberOperation(operationId);
     const outcome = await client.commit({
       libraryId: loaded.snapshot.libraryId,
       baseRevision: loaded.snapshot.revision,
-      operationId: newOperationId(),
+      operationId,
       currentProjectId: library.currentProjectId,
       projects: library.projects.map((project) => ({
         projectId: project.projectId,
@@ -937,10 +1033,12 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     if (reloaded.ok) {
       adoptSnapshot(reloaded.snapshot);
       setLoadStateState('ready');
+    } else {
+      return { ok: false, message: `合入已提交到目录，但重新读取失败：${reloaded.message}` };
     }
     refreshRecoveries();
     return { ok: true, message: '本地草稿已作为新项目保存到最新项目库' };
-  }, [adoptSnapshot, client, refreshRecoveries, setLoadStateState]);
+  }, [adoptSnapshot, client, refreshRecoveries, rememberOperation, setLoadStateState]);
 
   const reloadLatest = useCallback(async (): Promise<ActionResult> => {
     // 明确放弃本地变更：先等草稿删完，否则重新加载会把草稿又恢复回来
@@ -1246,6 +1344,7 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       otherDraftCount,
       draftDiff,
       clearLocalDrafts,
+      ownOperationIds,
       adoptDuration,
       createProject,
       openProject,
@@ -1299,6 +1398,7 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       otherDraftCount,
       draftDiff,
       clearLocalDrafts,
+      ownOperationIds,
       adoptDuration,
       createProject,
       openProject,

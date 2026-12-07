@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { emptyClip, emptyComposition, serializeComposition, type CycleComposition } from '../../shared/src/index.ts';
 import {
   cleanupUnreferenced,
+  listRecoveryEntries,
   listUnreferencedRevisions,
   libraryPaths,
   openLibrary,
   readManifestRaw,
   readRecoveryEntry,
   rebuildLibrary,
+  restoreLibrary,
   revisionFile,
   type CommitRequest,
   type LibrarySession,
@@ -535,5 +537,96 @@ describe('清单原文、恢复记录删除与受控重建', () => {
     // 被恢复点引用的作品版本仍在磁盘上
     expect(existsSync(revisionFile(dir, projectId, 1))).toBe(true);
     session.close();
+  });
+});
+
+describe('审阅修复（S2/S3/S4）', () => {
+  it('S2：现有作品损坏时普通提交被拒绝，清单不被改写', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    session.close();
+
+    // 作品文件损坏：读取时只是 issue，但普通提交不能借此把它从清单抹掉
+    writeFileSync(revisionFile(dir, projectId, 1), '{"schemaVersion":2}');
+    const reopened = open(dir);
+    const result = commitAsIs(reopened, { projects: [{ projectId }], currentProjectId: projectId });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('reference-check-failed');
+
+    const manifest = JSON.parse(readFileSync(libraryPaths(dir).manifest, 'utf8')) as { revision: number; projects: unknown[] };
+    expect(manifest.revision).toBe(1);
+    expect(manifest.projects).toHaveLength(1);
+    reopened.close();
+  });
+
+  it('S3：主清单损坏时恢复列表与恢复仍然可用', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    commitAsIs(session, { projects: [{ projectId, composition: comp('甲') }] });
+    session.close();
+
+    writeFileSync(libraryPaths(dir).manifest, '{ broken');
+    const entries = listRecoveryEntries(libraryPaths(dir));
+    expect(entries.length).toBeGreaterThan(0);
+
+    const restored = restoreLibrary({
+      dir,
+      request: { recoveryId: entries[0]!.id, operationId: nextOp() },
+      now,
+    });
+    expect(restored.ok).toBe(true);
+
+    const reopened = open(dir);
+    expect(reopened.read().projects[0]!.composition.title).toBe('甲');
+    reopened.close();
+  });
+
+  it('S3：重建后旧库的恢复点仍可恢复（换库身份）', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    commitAsIs(session, { projects: [{ projectId, composition: comp('旧库作品') }] });
+    session.close();
+
+    const rebuilt = rebuildLibrary({ dir, now });
+    expect(rebuilt.ok).toBe(true);
+
+    const entries = listRecoveryEntries(libraryPaths(dir));
+    const target = entries.find((entry) => entry.kind === 'auto' && entry.projectCount > 0)!;
+    expect(target).toBeDefined();
+
+    const result = restoreLibrary({
+      dir,
+      request: { recoveryId: target.id, baseRevision: 1, operationId: nextOp() },
+      now,
+    });
+    expect(result.ok).toBe(true);
+
+    const reopened = open(dir);
+    const snapshot = reopened.read();
+    expect(snapshot.projects[0]!.composition.title).toBe('旧库作品');
+    // 恢复以目标库身份产生新修订，不回退基准
+    expect(snapshot.manifest.revision).toBeGreaterThan(1);
+    reopened.close();
+  });
+
+  it('S4：恢复记录无法解析时拒绝清理，受保护版本保留', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    commitAsIs(session, { projects: [{ projectId, composition: comp('甲') }] });
+    commitAsIs(session, { projects: [{ projectId, composition: comp('乙') }] });
+    session.close();
+
+    // 一条损坏的恢复记录：可能仍引用旧版本，无法核对就不能清理
+    writeFileSync(join(libraryPaths(dir).recoveryCheckpoints, 'cp-broken.json'), '{ not json');
+    const cleaned = cleanupUnreferenced(libraryPaths(dir));
+    expect(cleaned.ok).toBe(false);
+    expect(cleaned.deleted).toBe(0);
+    expect(existsSync(revisionFile(dir, projectId, 1))).toBe(true);
+    expect(existsSync(revisionFile(dir, projectId, 2))).toBe(true);
   });
 });

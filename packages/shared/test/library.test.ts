@@ -7,8 +7,7 @@ import {
   emptyLibrary,
   getCurrentProject,
   getProject,
-  libraryFromComposition,
-  parseLibrary,
+  inspectLibrary,
   removeProject,
   renameProject,
   reorderProjects,
@@ -97,42 +96,34 @@ describe('项目库序列化与迁移', () => {
     const a = addProject(emptyLibrary(), comp('甲'));
     const b = addProject(a.library, comp('乙'));
     const json = serializeLibrary(b.library);
-    const parsed = parseLibrary(JSON.parse(json));
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.library.projects.map((p) => p.composition.title)).toEqual(['甲', '乙']);
-    expect(parsed.library.currentProjectId).toBe(b.library.currentProjectId);
-    expect(serializeLibrary(parsed.library)).toBe(json);
+    const inspection = inspectLibrary(JSON.parse(json));
+    expect(inspection.kind).toBe('ok');
+    if (inspection.kind !== 'ok' || !inspection.library) return;
+    expect(inspection.library.projects.map((p) => p.composition.title)).toEqual(['甲', '乙']);
+    expect(inspection.library.currentProjectId).toBe(b.library.currentProjectId);
+    expect(serializeLibrary(inspection.library)).toBe(json);
   });
 
   it('未知 schemaVersion 被拒绝', () => {
-    const result = parseLibrary({ schemaVersion: 99, projects: [] });
-    expect(result.ok).toBe(false);
+    expect(inspectLibrary({ schemaVersion: 99, projects: [] }).kind).toBe('future-version');
   });
 
   it('重复 projectId 被拒绝', () => {
     const a = addProject(emptyLibrary(), comp('甲'));
     const json = JSON.parse(serializeLibrary(a.library)) as { projects: Array<{ projectId: string }> };
     json.projects.push({ ...json.projects[0]! });
-    const result = parseLibrary(json);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.message).toContain('重复');
+    const inspection = inspectLibrary(json);
+    expect(inspection.kind).toBe('invalid');
+    if (inspection.kind === 'ok') return;
+    expect(inspection.message).toContain('重复');
   });
 
   it('非法 composition 被拒绝', () => {
-    const result = parseLibrary({
+    const inspection = inspectLibrary({
       schemaVersion: 1,
       currentProjectId: 'p1',
       projects: [{ projectId: 'p1', createdAt: 0, updatedAt: 0, composition: { schemaVersion: 2 } }],
     });
-    expect(result.ok).toBe(false);
-  });
-
-  it('单作品迁移为新库的第一个项目', () => {
-    const { library, projectId } = libraryFromComposition(comp('旧单作品'));
-    expect(library.projects).toHaveLength(1);
-    expect(library.currentProjectId).toBe(projectId);
-    expect(getCurrentProject(library)?.composition.title).toBe('旧单作品');
+    expect(inspection.kind).toBe('invalid');
   });
 });

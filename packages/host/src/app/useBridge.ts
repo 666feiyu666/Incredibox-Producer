@@ -128,7 +128,8 @@ export function useBridge() {
   }, []);
 
   const connect = useCallback(() => {
-    if (socketRef.current && socketRef.current.readyState <= WebSocket.OPEN) return;
+    const ready = socketRef.current?.readyState;
+    if (ready === WebSocket.CONNECTING || ready === WebSocket.OPEN) return;
     const socket = new WebSocket(bridgeUrl());
     socketRef.current = socket;
     socket.addEventListener('open', () => {

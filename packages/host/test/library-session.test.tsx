@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { useEffect } from 'react';
-import { useCycleProject, type CycleProjectStore } from '../src/app/useCycleProject.ts';
+import { useCycleProject, type CycleProjectStore, type LibraryChangeEvent } from '../src/app/useCycleProject.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PORT = Number(process.env.IC_HOST_TEST_PORT ?? 9481);
@@ -44,10 +44,18 @@ const roots: Root[] = [];
 interface Mounted {
   get: () => CycleProjectStore;
   unmount: () => void;
+  /** 注入一条 Bridge 广播，模拟其他会话或自己提交后的通知 */
+  setEvent: (event: LibraryChangeEvent | null) => Promise<void>;
 }
 
-function Harness({ onStore }: { onStore: (store: CycleProjectStore) => void }) {
-  const store = useCycleProject();
+function Harness({
+  onStore,
+  event,
+}: {
+  onStore: (store: CycleProjectStore) => void;
+  event?: LibraryChangeEvent | null;
+}) {
+  const store = useCycleProject(event);
   useEffect(() => {
     onStore(store);
   }, [store, onStore]);
@@ -55,15 +63,19 @@ function Harness({ onStore }: { onStore: (store: CycleProjectStore) => void }) {
 }
 
 /** 挂载一个 hook 实例（每个相当于一个页面） */
-async function mount(): Promise<Mounted> {
+async function mount(options: { event?: LibraryChangeEvent | null } = {}): Promise<Mounted> {
   let latest: CycleProjectStore | null = null;
+  let event: LibraryChangeEvent | null = options.event ?? null;
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   roots.push(root);
-  await act(async () => {
-    root.render(<Harness onStore={(store) => (latest = store)} />);
-  });
+  const render = async () => {
+    await act(async () => {
+      root.render(<Harness event={event} onStore={(store) => (latest = store)} />);
+    });
+  };
+  await render();
   await waitFor(() => latest !== null, 'hook 首次渲染');
   return {
     get: () => {
@@ -75,6 +87,10 @@ async function mount(): Promise<Mounted> {
       const index = roots.indexOf(root);
       if (index >= 0) roots.splice(index, 1);
       container.remove();
+    },
+    setEvent: async (next) => {
+      event = next;
+      await render();
     },
   };
 }
@@ -308,7 +324,8 @@ describe('Host 保存流程（真实 Bridge）', () => {
       '进入不可用状态',
     );
     expect(unavailable.availability?.reason).toBe('invalid-manifest');
-    expect(unavailable.canEdit).toBe(false);
+    // 之前成功读过库时会有本机缓存：界面可用缓存查看，但不会再写入目录
+    expect(unavailable.availability?.message).toContain('库清单');
 
     let rebuilt = { ok: false, message: '' };
     await act(async () => {
@@ -329,4 +346,118 @@ describe('Host 保存流程（真实 Bridge）', () => {
     const raws = backups.map((name) => readFileSync(join(backupRoot, name, 'library.json'), 'utf8'));
     expect(raws).toContain('{ broken');
   });
+});
+
+describe('审阅修复（S1 / S2 / S5）', () => {
+  it('S1：自己的提交广播先于回执到达时，不判成其他会话冲突', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().loadState === 'ready', '读取项目库');
+
+    act(() => page.get().update((project) => ({ ...project, title: '第一次编辑' }), '标题'));
+    await waitFor(() => page.get().saveState === 'saved', '第一次提交');
+
+    const operationId = page.get().ownOperationIds.at(-1);
+    expect(operationId).toBeTruthy();
+    const libraryId = page.get().location!.libraryId;
+    const revision = page.get().location!.revision;
+
+    // 模拟广播比 HTTP 回执先到：这条广播属于自己刚提交的操作
+    await page.setEvent({ libraryId, revision: revision + 1, operationId: operationId!, source: 'commit' });
+    expect(page.get().conflict).toBeNull();
+    expect(page.get().location?.revision).toBe(revision + 1);
+
+    // 重复广播同样不能引起冲突
+    await page.setEvent({ libraryId, revision: revision + 1, operationId: operationId!, source: 'commit' });
+    expect(page.get().conflict).toBeNull();
+  });
+
+  it('S1：其他会话的广播在干净状态触发重载，有草稿时进入冲突', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().loadState === 'ready', '读取项目库');
+    const libraryId = page.get().location!.libraryId;
+    const revision = page.get().location!.revision;
+
+    await page.setEvent({ libraryId, revision: revision + 1, operationId: 'other-1', source: 'commit' });
+    await waitFor(() => page.get().loadState === 'ready', '重新读取');
+    expect(page.get().conflict).toBeNull();
+
+    act(() => page.get().update((project) => ({ ...project, title: '本地草稿' }), '标题'));
+    await page.setEvent({ libraryId, revision: revision + 5, operationId: 'other-2', source: 'commit' });
+    const conflicted = await waitFor(() => (page.get().conflict ? page.get() : null), '进入冲突');
+    expect(conflicted.conflict?.storedRevision).toBe(revision + 5);
+  });
+
+  it('S1：提交期间继续编辑，最终以最后一次为准', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().loadState === 'ready', '读取项目库');
+
+    act(() => page.get().update((project) => ({ ...project, title: '第一次' }), '标题'));
+    await act(async () => {
+      await sleep(80);
+    });
+    act(() => page.get().update((project) => ({ ...project, title: '第二次' }), '标题'));
+
+    await waitFor(() => page.get().saveState === 'saved', '最终提交');
+    const library = await readLibrary();
+    expect(library.projects[0]!.composition.title).toBe('第二次');
+  });
+
+  it('S2：作品文件损坏时进入不可用状态，不会把损坏作品从清单里清掉', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().loadState === 'ready', '读取项目库');
+    page.unmount();
+
+    const manifest = JSON.parse(readFileSync(join(LIBRARY_DIR, 'library.json'), 'utf8')) as {
+      projects: Array<{ projectId: string; contentRevision: number }>;
+    };
+    const record = manifest.projects[0]!;
+    writeFileSync(join(LIBRARY_DIR, 'projects', record.projectId, 'revisions', `${record.contentRevision}.v2.json`), '{"schemaVersion":2}');
+
+    const broken = await mount();
+    const unavailable = await waitFor(
+      () => (broken.get().loadState === 'unavailable' ? broken.get() : null),
+      '进入不可用状态',
+    );
+    expect(unavailable.availability?.reason).toBe('incomplete-library');
+    expect(unavailable.canEdit).toBe(false);
+
+    const after = JSON.parse(readFileSync(join(LIBRARY_DIR, 'library.json'), 'utf8')) as { projects: unknown[] };
+    expect(after.projects).toHaveLength(1);
+  });
+
+  it('S5：Bridge 不可用时用本机缓存打开库，编辑仍保存在草稿里', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().loadState === 'ready', '读取项目库');
+    // 缓存写入是异步的（adoptSnapshot 后 fire-and-forget）
+    await act(async () => {
+      await sleep(120);
+    });
+    page.unmount();
+
+    const original = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : String(input);
+      if (url.startsWith('/')) return Promise.reject(new TypeError('fetch failed'));
+      return original(input as RequestInfo, init);
+    }) as typeof fetch;
+
+    try {
+      const offline = await mount();
+      const store = await waitFor(
+        () => (offline.get().loadState === 'unavailable' ? offline.get() : null),
+        '离线状态',
+      );
+      expect(store.availability?.reason).toBe('unreachable');
+      expect(store.canEdit).toBe(true);
+      expect(store.projects.length).toBeGreaterThan(0);
+
+      act(() => store.update((project) => ({ ...project, title: '离线修改' }), '标题'));
+      const drafting = await waitFor(() => (offline.get().saveState === 'draft' ? offline.get() : null), '草稿状态');
+      expect(drafting.saveError).toBeNull();
+      expect(drafting.project.title).toBe('离线修改');
+      offline.unmount();
+    } finally {
+      globalThis.fetch = original;
+    }
+  }, 20_000);
 });

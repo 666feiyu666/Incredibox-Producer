@@ -10,8 +10,10 @@
 import type { CycleComposition, ProjectLibrary, ProjectRecord } from '@ic/shared';
 
 const DB_NAME = 'ib-composer';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE = 'drafts';
+/** 最近一次成功读取的库内容（Bridge 不可用时用它打开界面） */
+const LIBRARY_STORE = 'libraries';
 const SESSION_KEY = 'ib-composer:session:v1';
 /** 同时保留的草稿份数上限（超出按更新时间淘汰最旧的） */
 const DRAFT_LIMIT = 8;
@@ -38,6 +40,15 @@ export interface DraftWriteResult {
   message?: string;
 }
 
+/** 最近一次从目录读到的库内容：离线时用来继续编辑 */
+export interface CachedLibrary {
+  libraryId: string;
+  root: string;
+  revision: number;
+  updatedAt: number;
+  library: ProjectLibrary;
+}
+
 export interface DraftStore {
   /** IndexedDB 是否可用；不可用时所有写操作返回失败 */
   readonly available: boolean;
@@ -48,6 +59,10 @@ export interface DraftStore {
   listOthers(libraryId: string, sessionId: string): Promise<DraftRecord[]>;
   /** 清除该库的全部本机草稿（含其他会话），用于显式清理 */
   clearLibrary(libraryId: string): Promise<{ removed: number }>;
+  /** 记录最近一次读到的库（离线首屏用） */
+  saveLibrary(cache: CachedLibrary): Promise<void>;
+  /** 最近一次读到的库；没有时返回 null */
+  loadLatestLibrary(): Promise<CachedLibrary | null>;
 }
 
 /** 每个标签页一个会话标识：同一浏览器开两个页面时草稿互不覆盖 */
@@ -81,6 +96,7 @@ function openDb(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'key' });
+      if (!db.objectStoreNames.contains(LIBRARY_STORE)) db.createObjectStore(LIBRARY_STORE, { keyPath: 'libraryId' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('打开 IndexedDB 失败'));
@@ -209,6 +225,72 @@ export function createDraftStore(): DraftStore {
         return { removed: targets.length };
       } catch {
         return { removed: 0 };
+      }
+    },
+
+    async saveLibrary(cache) {
+      if (!available) return;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const request = indexedDB.open(DB_NAME, DB_VERSION);
+          request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'key' });
+            if (!db.objectStoreNames.contains(LIBRARY_STORE)) db.createObjectStore(LIBRARY_STORE, { keyPath: 'libraryId' });
+          };
+          request.onerror = () => reject(request.error ?? new Error('打开 IndexedDB 失败'));
+          request.onsuccess = () => {
+            const db = request.result;
+            const tx = db.transaction(LIBRARY_STORE, 'readwrite');
+            tx.objectStore(LIBRARY_STORE).put(cache);
+            tx.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            tx.onerror = () => {
+              db.close();
+              reject(tx.error ?? new Error('写入库缓存失败'));
+            };
+          };
+        });
+      } catch {
+        /* 缓存失败不影响主流程 */
+      }
+    },
+
+    async loadLatestLibrary() {
+      if (!available) return null;
+      try {
+        return await new Promise<CachedLibrary | null>((resolve) => {
+          const request = indexedDB.open(DB_NAME, DB_VERSION);
+          request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'key' });
+            if (!db.objectStoreNames.contains(LIBRARY_STORE)) db.createObjectStore(LIBRARY_STORE, { keyPath: 'libraryId' });
+          };
+          request.onerror = () => resolve(null);
+          request.onsuccess = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(LIBRARY_STORE)) {
+              db.close();
+              resolve(null);
+              return;
+            }
+            const tx = db.transaction(LIBRARY_STORE, 'readonly');
+            const all = tx.objectStore(LIBRARY_STORE).getAll();
+            all.onsuccess = () => {
+              const list = (all.result as CachedLibrary[] | undefined) ?? [];
+              db.close();
+              resolve(list.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null);
+            };
+            all.onerror = () => {
+              db.close();
+              resolve(null);
+            };
+          };
+        });
+      } catch {
+        return null;
       }
     },
 

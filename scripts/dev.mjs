@@ -13,6 +13,7 @@
 import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveDevBridgeTarget } from './dev-utils.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const isWin = process.platform === 'win32';
@@ -31,7 +32,7 @@ function run(name, command, args, options = {}) {
     // npm 在 Windows 上需要 shell 才能解析 npm.cmd；node 可执行文件路径带空格时不能过 shell
     shell: options.shell ?? false,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: process.env,
+    env: { ...process.env, ...(options.env ?? {}) },
   });
   children.push(child);
   const prefix = `${COLOR[name] ?? ''}[${name}]${COLOR.reset}`;
@@ -65,8 +66,17 @@ function shutdown() {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-const wsPort = process.env.IC_WS_PORT ?? '9451';
 const cdpPort = process.env.IC_CDP_PORT ?? '9222';
+// 开发界面必须连本次启动的 Bridge：地址冲突直接报错，不静默连到另一个库
+const bridgeTarget = resolveDevBridgeTarget();
+if (!bridgeTarget.ok) {
+  console.error(`
+[配置错误] ${bridgeTarget.message}
+`);
+  process.exit(1);
+}
+const wsPort = bridgeTarget.wsPort;
+const bridgeUrl = bridgeTarget.bridgeUrl;
 // 开发测试库与日常库分开：日常作品在 .data/library，开发/调试用 .data/dev/library
 const devLibraryDir = resolve(ROOT, '.data', 'dev', 'library');
 const libraryDir = process.env.IC_LIBRARY_DIR ?? devLibraryDir;
@@ -77,7 +87,7 @@ console.log(`
   ──────────────────────────────
   Host UI (vite)   http://127.0.0.1:5173/
   模拟器           http://127.0.0.1:${wsPort}/sim/
-  Bridge           ws://127.0.0.1:${wsPort}/host
+  Bridge           ${bridgeUrl}（Vite 代理目标）
   CDP              http://127.0.0.1:${cdpPort}
   项目库（开发）   ${libraryDir}
 `);
@@ -92,4 +102,8 @@ run('bridge', process.execPath, [
   ...libraryArgs,
   ...(process.env.IC_NO_SIM === '1' ? [] : ['--launch-sim']),
 ]);
-run('host', 'npm', ['--prefix', 'packages/host', 'run', 'dev'], { shell: isWin });
+run('host', 'npm', ['--prefix', 'packages/host', 'run', 'dev'], {
+  shell: isWin,
+  // 让 Vite 代理指向本次启动的 Bridge，而不是默认的 9451
+  env: { IC_BRIDGE_URL: bridgeUrl },
+});

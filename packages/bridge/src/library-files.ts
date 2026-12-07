@@ -418,6 +418,16 @@ function listDir(path: string): string[] {
   }
 }
 
+/** 目录枚举：不存在视为空，其他错误必须抛出（不能把读失败当成没有文件） */
+function listDirStrict(path: string): string[] {
+  try {
+    return readdirSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
 function ensureDir(path: string): void {
   mkdirSync(path, { recursive: true });
 }
@@ -827,6 +837,20 @@ export function commitLibrary(paths: LibraryPaths, request: CommitRequest, optio
     };
   }
 
+  // 清单里已有的引用必须都能读到，否则这次提交会把损坏/缺失的作品从清单抹掉
+  for (const record of manifest.projects) {
+    const provided = request.projects.find((project) => project.projectId === record.projectId);
+    if (provided?.composition !== undefined) continue;
+    const existing = readVersionFile(paths.root, record.projectId, record.contentRevision, record.contentHash);
+    if (!existing.ok) {
+      return {
+        ok: false,
+        reason: 'reference-check-failed',
+        message: `现有作品 ${record.projectId} 无法校验（${existing.message}）：先处理损坏文件或从恢复点恢复；普通提交不会把它从清单中移除`,
+      };
+    }
+  }
+
   const txnDir = join(paths.tmp, `txn-${randomUUID()}`);
   const cleanupTxn = () => {
     try {
@@ -982,29 +1006,6 @@ export function removeDir(path: string): void {
   rmSync(path, { recursive: true, force: true });
 }
 
-export function dirStats(path: string): { files: number; bytes: number } {
-  let files = 0;
-  let bytes = 0;
-  const walk = (dir: string) => {
-    for (const name of listDir(dir)) {
-      const full = join(dir, name);
-      let stat;
-      try {
-        stat = statSync(full);
-      } catch {
-        continue;
-      }
-      if (stat.isDirectory()) walk(full);
-      else {
-        files += 1;
-        bytes += stat.size;
-      }
-    }
-  };
-  walk(path);
-  return { files, bytes };
-}
-
 // ---------------------------------------------------------------------------
 // 恢复记录
 // ---------------------------------------------------------------------------
@@ -1149,24 +1150,9 @@ export function restoreRecovery(
 ): RestoreResult {
   const now = options.now ?? Date.now;
 
-  let current: LibraryManifest;
-  try {
-    const parsed = parseManifest(JSON.parse(readFileSync(paths.manifest, 'utf8')));
-    if (!parsed.ok) return { ok: false, reason: 'write-failed', message: parsed.message };
-    current = parsed.manifest;
-  } catch (error) {
-    return { ok: false, reason: 'write-failed', message: `库清单无法读取：${describeError(error)}` };
-  }
-
+  // 恢复点本身必须可读且能完整校验
   const read = readRecoveryEntry(paths, request.recoveryId);
   if (!read.ok) return { ok: false, reason: 'not-found', message: read.message };
-  if (read.manifest.libraryId !== current.libraryId) {
-    return {
-      ok: false,
-      reason: 'library-mismatch',
-      message: `恢复记录属于另一个库（${read.manifest.libraryId}），不能恢复到当前库`,
-    };
-  }
   if (read.issues.length > 0) {
     return {
       ok: false,
@@ -1174,30 +1160,57 @@ export function restoreRecovery(
       message: `恢复记录里有无法校验的作品：${read.issues[0]!.message}`,
     };
   }
-  if (request.baseRevision !== current.revision) {
-    return {
-      ok: false,
-      reason: 'conflict',
-      message: `项目库已被其他会话修改（目录修订 ${current.revision}，本次基于 ${request.baseRevision}）`,
-      storedRevision: current.revision,
-    };
-  }
 
+  // 主清单可能损坏或缺失：这时恢复点是唯一的完整来源，不能因此拒绝恢复
+  let current: LibraryManifest | null = null;
+  let currentRaw: string | null = null;
   try {
-    writeCheckpoint(paths, { reason: 'before-restore', manifest: current, pendingProjects: [], now: now() });
-  } catch (error) {
-    return {
-      ok: false,
-      reason: 'write-failed',
-      message: `建立恢复前恢复点失败，已取消恢复：${describeError(error)}`,
-    };
+    currentRaw = readFileSync(paths.manifest, 'utf8');
+    const parsed = parseManifest(JSON.parse(currentRaw));
+    if (parsed.ok) current = parsed.manifest;
+  } catch {
+    current = null;
   }
 
-  const nextRevision = current.revision + 1;
+  if (current) {
+    if (typeof request.baseRevision === 'number' && request.baseRevision !== current.revision) {
+      return {
+        ok: false,
+        reason: 'conflict',
+        message: `项目库已被其他会话修改（目录修订 ${current.revision}，本次基于 ${request.baseRevision}）`,
+        storedRevision: current.revision,
+      };
+    }
+    try {
+      writeCheckpoint(paths, { reason: 'before-restore', manifest: current, pendingProjects: [], now: now() });
+    } catch (error) {
+      return {
+        ok: false,
+        reason: 'write-failed',
+        message: `建立恢复前恢复点失败，已取消恢复：${describeError(error)}`,
+      };
+    }
+  } else if (currentRaw !== null) {
+    // 清单损坏：先原样备份，恢复不能把唯一证据覆盖掉
+    try {
+      const backupDir = join(paths.recoveryCheckpoints, `restore-${now().toString(36)}-${randomUUID().slice(0, 6)}`);
+      ensureDir(backupDir);
+      atomicWriteFile(join(backupDir, MANIFEST_NAME), currentRaw);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: 'write-failed',
+        message: `备份损坏的库清单失败，已取消恢复：${describeError(error)}`,
+      };
+    }
+  }
+
+  const nextRevision = Math.max(current?.revision ?? 0, read.manifest.revision) + 1;
   const nextManifest: LibraryManifest = {
     ...read.manifest,
     formatVersion: LIBRARY_FORMAT_VERSION,
-    libraryId: current.libraryId,
+    // 目标库还在就保持它的身份；从损坏清单恢复时沿用恢复点自己的库身份
+    libraryId: current?.libraryId ?? read.manifest.libraryId,
     revision: nextRevision,
     lastOperation: { operationId: request.operationId, revision: nextRevision, committedAt: now() },
   };
@@ -1217,6 +1230,23 @@ export function restoreRecovery(
     operationId: request.operationId,
     message: `已恢复 ${read.projects.length} 个项目（修订 ${nextRevision}）`,
   };
+}
+
+/** 独立恢复入口：不依赖主库可写会话（清单损坏时也能用恢复点重建） */
+export function restoreLibrary(options: { dir: string; request: RestoreRequest; now?: () => number }): RestoreResult {
+  const paths = libraryPaths(options.dir);
+  try {
+    ensureDir(paths.root);
+  } catch (error) {
+    return { ok: false, reason: 'write-failed', message: `无法访问项目库目录：${describeError(error)}` };
+  }
+  const acquired = acquireWriterLock(paths, { now: options.now });
+  if (!acquired.ok) return { ok: false, reason: 'write-failed', message: acquired.message };
+  try {
+    return restoreRecovery(paths, options.request, { now: options.now });
+  } finally {
+    acquired.lock.release();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1276,17 +1306,25 @@ function referencedVersions(paths: LibraryPaths): { ok: true; refs: Set<string> 
     for (const project of manifest.projects) refs.add(`${project.projectId}:${project.contentRevision}`);
   };
   add(current);
-  for (const name of listDir(paths.recoveryAuto)) {
-    const file = readRecoveryFile(join(paths.recoveryAuto, name));
-    if (file) add(file.manifest);
-  }
-  for (const name of listDir(paths.recoveryCheckpoints)) {
-    const file = readRecoveryFile(join(paths.recoveryCheckpoints, name));
-    if (!file) continue;
-    add(file.manifest);
-    if (file.kind === 'checkpoint') {
-      for (const pending of file.pendingProjects) refs.add(`${pending.projectId}:${pending.contentRevision}`);
+  try {
+    for (const name of listDirStrict(paths.recoveryAuto)) {
+      if (!name.endsWith('.json')) continue;
+      const file = readRecoveryFile(join(paths.recoveryAuto, name));
+      // 读不出来的恢复记录可能仍引用着作品版本：无法核对就不能当成“没有引用”
+      if (!file) return { ok: false, message: `恢复记录 ${name} 无法解析，无法核对引用` };
+      add(file.manifest);
     }
+    for (const name of listDirStrict(paths.recoveryCheckpoints)) {
+      if (!name.endsWith('.json')) continue;
+      const file = readRecoveryFile(join(paths.recoveryCheckpoints, name));
+      if (!file) return { ok: false, message: `恢复记录 ${name} 无法解析，无法核对引用` };
+      add(file.manifest);
+      if (file.kind === 'checkpoint') {
+        for (const pending of file.pendingProjects) refs.add(`${pending.projectId}:${pending.contentRevision}`);
+      }
+    }
+  } catch (error) {
+    return { ok: false, message: `无法枚举恢复记录：${describeError(error)}` };
   }
   return { ok: true, refs };
 }
@@ -1297,7 +1335,7 @@ export function listUnreferencedRevisions(paths: LibraryPaths): UnreferencedRevi
   if (!refs.ok) throw new Error(refs.message);
 
   const out: UnreferencedRevision[] = [];
-  for (const projectId of listDir(paths.projects)) {
+  for (const projectId of listDirStrict(paths.projects)) {
     if (!SAFE_ID.test(projectId)) continue;
     const dir = join(paths.projects, projectId, 'revisions');
     for (const name of listDir(dir)) {

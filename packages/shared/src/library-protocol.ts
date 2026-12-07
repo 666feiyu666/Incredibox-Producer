@@ -110,17 +110,12 @@ export interface RecoveryProjectSummary {
 
 export interface RestoreRequest {
   recoveryId: string;
-  /** 恢复同样遵守并发规则：基准修订必须与当前一致 */
-  baseRevision: number;
+  /** 恢复同样遵守并发规则；主清单不可读时可以不传（按恢复点自身重建） */
+  baseRevision?: number;
   operationId: string;
 }
 
-export type RestoreFailureReason =
-  | 'not-found'
-  | 'invalid-recovery'
-  | 'conflict'
-  | 'library-mismatch'
-  | 'write-failed';
+export type RestoreFailureReason = 'not-found' | 'invalid-recovery' | 'conflict' | 'write-failed';
 
 export type RestoreResult =
   | { ok: true; revision: number; operationId: string; message: string }
@@ -190,4 +185,18 @@ export interface RecoveryListResponse {
   root: string;
   libraryId: string;
   entries: RecoveryEntry[];
+}
+
+/** 恢复记录的原因：自动快照或破坏性操作前的恢复点 */
+export type RecoveryReason = CheckpointReason | 'auto';
+
+const RECOVERY_REASON_LABEL: Record<RecoveryReason, string> = {
+  auto: '自动快照',
+  'before-delete': '删除前',
+  'before-replace': '整库替换前',
+  'before-restore': '恢复前',
+};
+
+export function recoveryReasonLabel(reason: RecoveryReason): string {
+  return RECOVERY_REASON_LABEL[reason];
 }

@@ -284,28 +284,3 @@ export function inspectLibrary(raw: unknown): LibraryInspection {
     issues,
   };
 }
-
-export type LibraryParseResult = { ok: true; library: ProjectLibrary } | { ok: false; message: string };
-
-/** 严格解析整库：任何项目不合法都整体拒绝（整库导入的整体替换语义） */
-export function parseLibrary(raw: unknown): LibraryParseResult {
-  const inspection = inspectLibrary(raw);
-  if (inspection.kind === 'ok' && inspection.library) return { ok: true, library: inspection.library };
-  return { ok: false, message: inspection.message ?? '项目库无法读取' };
-}
-
-/** 把能独立通过校验的项目取出来，构成一个可单独导出的库 */
-export function salvageLibrary(inspection: LibraryInspection): ProjectLibrary {
-  const valid = inspection.projects;
-  return {
-    schemaVersion: 1,
-    revision: inspection.revision,
-    projects: valid,
-    currentProjectId: valid[0]?.projectId ?? null,
-  };
-}
-
-/** 把一份单独的作品收进新库（单作品迁移用） */
-export function libraryFromComposition(composition: CycleComposition): { library: ProjectLibrary; projectId: string } {
-  return addProject(emptyLibrary(), composition, { makeCurrent: true });
-}
