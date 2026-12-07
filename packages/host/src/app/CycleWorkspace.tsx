@@ -34,6 +34,14 @@ import {
   type ValidationIssue,
 } from '@ic/shared';
 import { LogPanel, ProbePanel, ProjectsPanel, Settings, SidePanel, type SideTab } from '../components/SidePanel.tsx';
+import {
+  ConflictPanel,
+  EmptyLibraryPanel,
+  LibraryImportDialog,
+  ReadIssuePanel,
+  saveStateLabel,
+  saveStateTone,
+} from '../components/ProjectStatus.tsx';
 import { Arrangement } from '../components/Arrangement.tsx';
 import { CycleEditor, type EditorTool } from '../components/CycleEditor.tsx';
 import { Badge, Button, NumberInput, Panel, Select, TextInput, cx } from '../components/ui.tsx';
@@ -246,15 +254,11 @@ export function CycleWorkspace({
 
   const totalCycles = totalCycleCount(project);
   const totalSec = compositionDurationSec(project);
+  const storyBlocked = store.isEmpty || store.readIssue !== null;
 
-  const saveLabel =
-    store.saveState === 'saving'
-      ? '保存中…'
-      : store.saveState === 'saved'
-        ? '已保存'
-        : store.saveState === 'failed'
-          ? '保存失败'
-          : '未修改';
+  const report = useCallback((result: { ok: boolean; message: string }) => {
+    setBanner({ tone: result.ok ? 'cyan' : 'rose', text: result.message });
+  }, []);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -370,14 +374,12 @@ export function CycleWorkspace({
         </div>
 
         <div className="ml-auto flex items-center gap-2 text-[10.5px] text-slate-400">
-          <Badge tone={store.saveState === 'failed' ? 'rose' : store.saveState === 'saved' ? 'cyan' : 'slate'}>
-            {saveLabel}
-          </Badge>
+          <Badge tone={saveStateTone(store.saveState)}>{saveStateLabel(store.saveState)}</Badge>
           <Badge tone={bridge.guest ? 'cyan' : 'rose'}>{bridge.guest ? `游戏 ${bridge.guest.adapterKind}` : '未连接'}</Badge>
           <Badge tone={project.timing.confirmed ? 'slate' : 'amber'}>
             {totalCycles} 轮{totalSec !== null ? ` · ${totalSec.toFixed(1)}s` : ''}
           </Badge>
-          <Button variant="ghost" onClick={store.exportJson}>
+          <Button variant="ghost" onClick={store.exportJson} disabled={store.isEmpty}>
             ⇧ 导出
           </Button>
           <Button
@@ -392,21 +394,31 @@ export function CycleWorkspace({
         </div>
       </header>
 
-      {(store.loadError || store.saveError || banner) && (
+      {store.conflict && (
+        <ConflictPanel
+          conflict={store.conflict}
+          onExportDraft={store.exportJson}
+          onMerge={store.mergeDraftIntoLatest}
+          onReload={store.reloadLatest}
+          onResult={report}
+        />
+      )}
+
+      {(store.saveError || banner) && (
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/70 px-3 py-1.5 text-[11px]">
-          {store.loadError && (
-            <span className="flex items-center gap-2">
-              <Badge tone="rose">读取</Badge>
-              <span className="text-rose-200">{store.loadError}</span>
-              <Button variant="ghost" onClick={store.clearLoadError}>
-                知道了
-              </Button>
-            </span>
-          )}
           {store.saveError && (
             <span className="flex items-center gap-2">
               <Badge tone="rose">保存</Badge>
               <span className="text-rose-200">{store.saveError}</span>
+              <Button variant="ghost" onClick={store.retrySave}>
+                重试
+              </Button>
+              <Button variant="ghost" onClick={store.exportJson}>
+                导出当前作品
+              </Button>
+              <Button variant="ghost" onClick={store.exportLibrary}>
+                导出整库
+              </Button>
             </span>
           )}
           {banner && (
@@ -421,7 +433,8 @@ export function CycleWorkspace({
         </div>
       )}
 
-      {/* 传输条 */}
+      {/* 传输条：空库与读取失败时没有可播放的作品 */}
+      {!storyBlocked && (
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/50 px-3 py-2">
         <Button
           variant="primary"
@@ -478,8 +491,37 @@ export function CycleWorkspace({
           )}
         </div>
       </div>
+      )}
 
       <div className="flex min-h-0 flex-1 gap-2.5 p-2.5">
+        {store.readIssue ? (
+          <section className="flex min-w-0 flex-1 flex-col overflow-auto">
+            <ReadIssuePanel
+              issue={store.readIssue}
+              recoveries={store.recoveries}
+              onDownloadRaw={store.downloadRawData}
+              onExportRecoverable={store.exportRecoverableProjects}
+              onRebuild={store.rebuildEmptyLibrary}
+              onPreviewRecovery={store.previewRecovery}
+              onRestoreRecovery={store.restoreRecovery}
+              onResult={report}
+            />
+          </section>
+        ) : store.isEmpty ? (
+          <section className="flex min-w-0 flex-1 flex-col">
+            <EmptyLibraryPanel
+              storage={store.storage}
+              onCreate={store.createProject}
+              onImportComposition={() => void store.importFromFile().then(report)}
+              onImportLibrary={() =>
+                void store.importLibraryFromFile().then((outcome) =>
+                  report({ ok: outcome.status === 'preview', message: outcome.message }),
+                )
+              }
+              onExportLibrary={store.exportLibrary}
+            />
+          </section>
+        ) : (
         <section className="flex min-w-0 flex-1 flex-col gap-2.5">
           <Arrangement
             project={project}
@@ -559,6 +601,7 @@ export function CycleWorkspace({
             {store.lastLabel && <span className="text-slate-600">最近操作：{store.lastLabel}</span>}
           </footer>
         </section>
+        )}
 
         <SidePanel tab={tab} onTab={setTab}>
           {tab === 'projects' && (
@@ -572,7 +615,18 @@ export function CycleWorkspace({
               onRename={store.renameProject}
               onReorder={store.reorderProjects}
               onExportLibrary={store.exportLibrary}
-              onImportLibrary={() => void store.importLibraryFromFile()}
+              onImportLibrary={() =>
+                void store.importLibraryFromFile().then((outcome) =>
+                  report({ ok: outcome.status === 'preview', message: outcome.message }),
+                )
+              }
+              storage={store.storage}
+              recoveries={store.recoveries}
+              onPreviewRecovery={store.previewRecovery}
+              onRestoreRecovery={store.restoreRecovery}
+              libraryUndo={store.libraryUndo}
+              onUndoLibraryOp={store.undoLibraryOp}
+              onResult={report}
             />
           )}
           {tab === 'inspect' && (
@@ -605,6 +659,18 @@ export function CycleWorkspace({
           {tab === 'probe' && <ProbePanel report={bridge.probe} onRefresh={() => bridge.send({ type: 'probe' })} />}
         </SidePanel>
       </div>
+
+      {store.libraryImport && (
+        <LibraryImportDialog
+          preview={store.libraryImport}
+          onConfirm={async () => {
+            const result = await store.confirmLibraryImport();
+            report(result);
+            return result;
+          }}
+          onCancel={store.cancelLibraryImport}
+        />
+      )}
     </div>
   );
 }

@@ -4,14 +4,29 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { SERVER_VERSION, type GuestCommand, type GuestMessage, type HostCommand, type InputOp } from '@ic/shared';
 import { CdpManager, type CdpTarget } from './cdp.ts';
-import { parseConfig } from './config.ts';
+import { parseConfig, type BridgeConfig } from './config.ts';
 import { Hub } from './hub.ts';
+import { createLibraryApi, LibraryHost } from './library-api.ts';
 import { createStaticHandler } from './static.ts';
 import { findChrome, launchSimulator } from './sim-launcher.ts';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const config = parseConfig(process.argv.slice(2), rootDir);
+
+let config: BridgeConfig;
+try {
+  config = parseConfig(process.argv.slice(2), rootDir);
+} catch (error) {
+  // 目录配置非法时不回退到其他位置：报告并退出（docs/music-project.md「本地项目库目录」）
+  console.error(`\n[配置错误] ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exit(1);
+}
+
 const hub = new Hub();
+const library = new LibraryHost(config.library.dir, {
+  log: (level, message) => hub.log(level, 'bridge', message),
+  onCommitted: (info) => hub.broadcast({ type: 'library', ...info }),
+});
+const libraryApi = createLibraryApi(library);
 
 const guestSockets = new Set<WebSocket>();
 
@@ -173,6 +188,8 @@ function readBody(req: import('node:http').IncomingMessage): Promise<string> {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+  // 项目库接口（/library*）统一由 library-api 处理，与游戏控制逻辑分开
+  if (libraryApi.handle(req, res, url)) return;
   if (url.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
     res.end(
@@ -184,6 +201,7 @@ const server = createServer(async (req, res) => {
           guest: hub.snapshot.guest,
           hosts: hub.hostCount,
           bundle: { path: config.bundlePath, hash: cdp.bundleHash, injectedAt: cdp.agentInjectedAt },
+          library: library.status,
         },
         null,
         2,
@@ -322,6 +340,35 @@ server.listen(config.port, '127.0.0.1', () => {
   console.log(`  WebSocket            ws://127.0.0.1:${config.port}/host`);
   console.log(`  CDP 目标             http://${config.cdpHost}:${config.cdpPort}`);
   console.log(`  Guest bundle         ${config.bundlePath}`);
+
+  // 启动恢复：取得写锁、读取清单并校验引用到的作品（docs/music-project.md「文件提交与启动恢复」）
+  const opened = library.ensure();
+  if (opened.ok) {
+    console.log(`  项目库目录           ${opened.session.root}`);
+    console.log(`  项目库身份           ${opened.session.libraryId}`);
+    try {
+      const snapshot = opened.session.read();
+      library.noteRevision(snapshot.manifest.revision);
+      if (snapshot.issues.length > 0) {
+        hub.log(
+          'error',
+          'bridge',
+          `项目库有 ${snapshot.issues.length} 个作品无法校验：${snapshot.issues[0]?.message ?? ''}（原文件保持不动）`,
+        );
+      } else {
+        hub.log(
+          'info',
+          'bridge',
+          `项目库已就绪：${snapshot.manifest.projects.length} 个作品，修订 ${snapshot.manifest.revision}`,
+        );
+      }
+    } catch (error) {
+      hub.log('error', 'bridge', `读取项目库失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  } else {
+    console.log(`  项目库目录           ${library.dir}（不可用）`);
+    hub.log('error', 'bridge', `项目库不可用：${opened.message}`);
+  }
   console.log('');
 
   hub.log('info', 'bridge', `Bridge ${SERVER_VERSION} 监听 127.0.0.1:${config.port}`);
@@ -347,6 +394,8 @@ server.listen(config.port, '127.0.0.1', () => {
 function shutdown(): void {
   hub.log('info', 'bridge', 'Bridge 正在关闭…');
   cdp.stop();
+  // 正常退出释放目录写所有权，避免下次启动被自己的锁挡住
+  library.close();
   server.close();
   process.exit(0);
 }

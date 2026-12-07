@@ -72,6 +72,17 @@ export type BridgeEvent =
   | { type: 'version'; state: VersionSwitchState }
   /** v2：可定位到片段/轮次/位置的问题（播放被拒绝或降级时也会出现） */
   | { type: 'issues'; scope: 'composition'; runId?: string; issues: ValidationIssue[] }
+  /**
+   * 项目库清单已被提交（可能是另一个页面 / 另一个来源的提交）：
+   * Host 据此重新读取或进入冲突，不能用旧快照覆盖（docs/music-project.md「多页面并发」）。
+   */
+  | {
+      type: 'library';
+      libraryId: string;
+      revision: number;
+      operationId: string;
+      source: 'commit' | 'restore';
+    }
   | { type: 'error'; message: string };
 
 /** 切版本的多步流程状态（点图标 → 封面 → 点播放 → mix 加载完成） */

@@ -2,11 +2,18 @@ import { useState } from 'react';
 import {
   type LogEntry,
   type ProbeReport,
+  type RecoveryMeta,
   type RuntimeOptions,
   type GuestInfo,
 } from '@ic/shared';
 import { Badge, Button, Field, NumberInput, Panel, Select, TextInput, cx } from './ui.tsx';
-import { type ProjectSummary } from '../app/useCycleProject.ts';
+import {
+  type ActionResult,
+  type ProjectSummary,
+  type RecoveryPreviewOutcome,
+  type StorageLocation,
+} from '../app/useCycleProject.ts';
+import { RecoveryList, StorageLocationLine } from './ProjectStatus.tsx';
 
 export type SideTab = 'projects' | 'inspect' | 'settings' | 'log' | 'probe';
 
@@ -60,17 +67,31 @@ export function ProjectsPanel({
   onReorder,
   onExportLibrary,
   onImportLibrary,
+  storage,
+  recoveries,
+  onPreviewRecovery,
+  onRestoreRecovery,
+  libraryUndo,
+  onUndoLibraryOp,
+  onResult,
 }: {
   projects: ProjectSummary[];
   currentProjectId: string | null;
   onCreate: () => void;
   onOpen: (id: string) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => ActionResult;
   onDuplicate: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onReorder: (from: number, to: number) => void;
   onExportLibrary: () => void;
   onImportLibrary: () => void;
+  storage: StorageLocation;
+  recoveries: RecoveryMeta[];
+  onPreviewRecovery: (id: string) => RecoveryPreviewOutcome;
+  onRestoreRecovery: (id: string) => Promise<ActionResult>;
+  libraryUndo: { label: string } | null;
+  onUndoLibraryOp: () => void;
+  onResult: (result: ActionResult) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -89,7 +110,7 @@ export function ProjectsPanel({
         </Button>
       }
     >
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         {projects.map((p, index) => (
           <div
             key={p.projectId}
@@ -125,18 +146,51 @@ export function ProjectsPanel({
             <button type="button" title="下移" onClick={() => onReorder(index, index + 1)} className="text-[10px] text-slate-500 hover:text-slate-200">↓</button>
             <button type="button" title="改名" onClick={() => { setEditing(p.projectId); setDraft(p.title); }} className="text-[10px] text-slate-500 hover:text-slate-200">✎</button>
             <button type="button" title="复制" onClick={() => onDuplicate(p.projectId)} className="text-[10px] text-slate-500 hover:text-slate-200">⧉</button>
-            <button type="button" title="删除" onClick={() => onDelete(p.projectId)} className="text-[10px] text-slate-500 hover:text-rose-300">×</button>
+            <button
+              type="button"
+              title="删除"
+              onClick={() => onResult(onDelete(p.projectId))}
+              className="text-[10px] text-slate-500 hover:text-rose-300"
+            >
+              ×
+            </button>
           </div>
         ))}
         {projects.length === 0 && <div className="text-[11px] text-slate-600">还没有项目，点「＋ 新建」创建第一份作品</div>}
-      </div>
-      <div className="mt-2 flex gap-1 border-t border-slate-800 pt-2">
-        <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" onClick={onExportLibrary}>
-          ⇧ 导出整库
-        </Button>
-        <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" onClick={onImportLibrary}>
-          ⇩ 导入整库
-        </Button>
+
+        {libraryUndo && (
+          <div className="flex items-center gap-2 rounded border border-amber-900/60 bg-amber-950/30 px-2 py-1 text-[10.5px] text-amber-200">
+            <span className="truncate">库操作：{libraryUndo.label}</span>
+            <button type="button" onClick={onUndoLibraryOp} className="ml-auto text-cyan-300 hover:text-cyan-200">
+              撤销
+            </button>
+          </div>
+        )}
+
+        <div className="flex gap-1 border-t border-slate-800 pt-2">
+          <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" onClick={onExportLibrary}>
+            ⇧ 导出整库
+          </Button>
+          <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" onClick={onImportLibrary}>
+            ⇩ 导入整库
+          </Button>
+        </div>
+
+        <div className="border-t border-slate-800 pt-2">
+          <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-slate-600">存储位置</div>
+          <StorageLocationLine storage={storage} />
+        </div>
+
+        <div className="border-t border-slate-800 pt-2">
+          <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-slate-600">恢复点</div>
+          <RecoveryList
+            entries={recoveries}
+            onPreview={onPreviewRecovery}
+            onRestore={onRestoreRecovery}
+            onResult={onResult}
+            compact
+          />
+        </div>
       </div>
     </Panel>
   );

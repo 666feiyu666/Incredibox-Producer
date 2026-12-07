@@ -18,6 +18,11 @@ export interface ProjectRecord {
 
 export interface ProjectLibrary {
   schemaVersion: 1;
+  /**
+   * 存储修订号：属库层元数据，不写进单份作品。
+   * 每次成功写入 +1；提交时按它做并发检查（docs/music-project.md「多页面并发」）。
+   */
+  revision: number;
   projects: ProjectRecord[];
   /** 当前打开的项目；空库为 null */
   currentProjectId: string | null;
@@ -35,7 +40,7 @@ function now(): number {
 }
 
 export function emptyLibrary(): ProjectLibrary {
-  return { schemaVersion: 1, projects: [], currentProjectId: null };
+  return { schemaVersion: 1, revision: 0, projects: [], currentProjectId: null };
 }
 
 export function getProject(library: ProjectLibrary, projectId: string | null): ProjectRecord | null {
@@ -72,17 +77,31 @@ export function addProject(
   };
 }
 
-/** 更新当前项目的创作内容与修改时间 */
+/** 两份作品创作内容是否等价（用于判断 updatedAt 是否真的需要变化） */
+export function sameCompositionContent(a: CycleComposition, b: CycleComposition): boolean {
+  return serializeComposition(a) === serializeComposition(b);
+}
+
+/**
+ * 更新项目的创作内容。
+ * 只在内容真的变化时推进 `updatedAt`：读取、打开、导出与重复提交都不改写修改时间。
+ */
 export function updateProject(library: ProjectLibrary, projectId: string, composition: CycleComposition): ProjectLibrary {
+  const record = getProject(library, projectId);
+  if (!record) return library;
+  const next = normalizeComposition(composition);
+  if (sameCompositionContent(record.composition, next)) return library;
   return {
     ...library,
     projects: library.projects.map((p) =>
-      p.projectId === projectId ? { ...p, composition: normalizeComposition(composition), updatedAt: now() } : p,
+      p.projectId === projectId ? { ...p, composition: next, updatedAt: now() } : p,
     ),
   };
 }
 
 export function renameProject(library: ProjectLibrary, projectId: string, title: string): ProjectLibrary {
+  const record = getProject(library, projectId);
+  if (!record || record.composition.title === title) return library;
   return {
     ...library,
     projects: library.projects.map((p) =>
@@ -140,6 +159,7 @@ export function serializeLibrary(library: ProjectLibrary): string {
   return JSON.stringify(
     {
       schemaVersion: 1,
+      revision: library.revision,
       currentProjectId: library.currentProjectId,
       projects: library.projects.map((p) => ({
         projectId: p.projectId,
@@ -153,47 +173,136 @@ export function serializeLibrary(library: ProjectLibrary): string {
   );
 }
 
-export type LibraryParseResult = { ok: true; library: ProjectLibrary } | { ok: false; message: string };
+/** 项目库读取的逐项目问题：能定位到具体项目，保留整库原文时用于展示 */
+export interface LibraryProjectIssue {
+  index: number;
+  projectId: string | null;
+  message: string;
+}
 
-export function parseLibrary(raw: unknown): LibraryParseResult {
+export type LibraryInspectionKind = 'ok' | 'unreadable' | 'future-version' | 'invalid';
+
+/**
+ * 项目库的完整校验结果。
+ *
+ * 与「解析失败就整库不可用」不同，这里保留能独立通过校验的项目，供读取失败时单独导出；
+ * 调用方不得把过滤后的不完整库自动写回原位置（docs/music-project.md「读取与恢复」）。
+ */
+export interface LibraryInspection {
+  kind: LibraryInspectionKind;
+  /** 全部项目都合法时的整库；任何问题都为 null */
+  library: ProjectLibrary | null;
+  /** 首个错误的说明，kind === 'ok' 时为 null */
+  message: string | null;
+  /** 存储里的修订号；无法解析时为 0 */
+  revision: number;
+  /** 逐项目通过校验的记录（可能是整库的子集） */
+  projects: ProjectRecord[];
+  /** 逐项目问题 */
+  issues: LibraryProjectIssue[];
+}
+
+export function inspectLibrary(raw: unknown): LibraryInspection {
+  const empty = (kind: LibraryInspectionKind, message: string): LibraryInspection => ({
+    kind,
+    library: null,
+    message,
+    revision: 0,
+    projects: [],
+    issues: [],
+  });
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { ok: false, message: '项目库不是一个 JSON 对象' };
+    return empty('unreadable', '项目库不是一个 JSON 对象');
   }
   const obj = raw as Record<string, unknown>;
+  if (typeof obj.schemaVersion !== 'number' || !Number.isFinite(obj.schemaVersion)) {
+    return empty('unreadable', `项目库缺少 schemaVersion：${String(obj.schemaVersion)}`);
+  }
+  if (obj.schemaVersion > 1) {
+    return empty('future-version', `项目库使用了更高版本 schemaVersion ${obj.schemaVersion}：本版本无法打开，原文件已保留`);
+  }
   if (obj.schemaVersion !== 1) {
-    return { ok: false, message: `未知的项目库 schemaVersion：${String(obj.schemaVersion)}` };
+    return empty('unreadable', `未知的项目库 schemaVersion：${String(obj.schemaVersion)}`);
   }
   if (!Array.isArray(obj.projects)) {
-    return { ok: false, message: '项目库缺少 projects 数组' };
+    return empty('unreadable', '项目库缺少 projects 数组');
   }
+  const revision = typeof obj.revision === 'number' && Number.isFinite(obj.revision) && obj.revision >= 0 ? obj.revision : 0;
+
   const projects: ProjectRecord[] = [];
-  for (const rawRecord of obj.projects) {
+  const issues: LibraryProjectIssue[] = [];
+  const seen = new Set<string>();
+  for (const [index, rawRecord] of obj.projects.entries()) {
     if (typeof rawRecord !== 'object' || rawRecord === null || Array.isArray(rawRecord)) {
-      return { ok: false, message: '项目库里有非对象的项目' };
+      issues.push({ index, projectId: null, message: `第 ${index + 1} 个项目不是对象` });
+      continue;
     }
     const r = rawRecord as Record<string, unknown>;
-    if (typeof r.projectId !== 'string' || r.projectId === '') {
-      return { ok: false, message: '项目缺少 projectId' };
+    const projectId = typeof r.projectId === 'string' && r.projectId !== '' ? r.projectId : null;
+    if (!projectId) {
+      issues.push({ index, projectId: null, message: `第 ${index + 1} 个项目缺少 projectId` });
+      continue;
+    }
+    if (seen.has(projectId)) {
+      issues.push({ index, projectId, message: `项目 ${projectId} 的 projectId 重复` });
+      continue;
     }
     const composition = parseComposition(r.composition);
     if (!composition.ok) {
-      return { ok: false, message: `项目 ${r.projectId} 无法解析：${composition.message}` };
+      issues.push({ index, projectId, message: `项目 ${projectId} 无法解析：${composition.message}` });
+      continue;
     }
+    seen.add(projectId);
     projects.push({
-      projectId: r.projectId,
+      projectId,
       composition: composition.project,
       createdAt: typeof r.createdAt === 'number' ? r.createdAt : now(),
       updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : now(),
     });
   }
-  const ids = new Set(projects.map((p) => p.projectId));
-  if (ids.size !== projects.length) {
-    return { ok: false, message: '项目库里有重复的 projectId' };
-  }
-  let currentProjectId = typeof obj.currentProjectId === 'string' ? obj.currentProjectId : null;
-  if (currentProjectId !== null && !ids.has(currentProjectId)) currentProjectId = null;
+
+  const fallbackCurrent = typeof obj.currentProjectId === 'string' ? obj.currentProjectId : null;
+  let currentProjectId = fallbackCurrent && projects.some((p) => p.projectId === fallbackCurrent) ? fallbackCurrent : null;
   if (currentProjectId === null && projects.length > 0) currentProjectId = projects[0]!.projectId;
-  return { ok: true, library: { schemaVersion: 1, projects, currentProjectId } };
+
+  if (issues.length > 0) {
+    return {
+      kind: 'invalid',
+      library: null,
+      message: `${issues.length} 个项目无法读取：${issues[0]!.message}`,
+      revision,
+      projects,
+      issues,
+    };
+  }
+  return {
+    kind: 'ok',
+    library: { schemaVersion: 1, revision, projects, currentProjectId },
+    message: null,
+    revision,
+    projects,
+    issues,
+  };
+}
+
+export type LibraryParseResult = { ok: true; library: ProjectLibrary } | { ok: false; message: string };
+
+/** 严格解析整库：任何项目不合法都整体拒绝（整库导入的整体替换语义） */
+export function parseLibrary(raw: unknown): LibraryParseResult {
+  const inspection = inspectLibrary(raw);
+  if (inspection.kind === 'ok' && inspection.library) return { ok: true, library: inspection.library };
+  return { ok: false, message: inspection.message ?? '项目库无法读取' };
+}
+
+/** 把能独立通过校验的项目取出来，构成一个可单独导出的库 */
+export function salvageLibrary(inspection: LibraryInspection): ProjectLibrary {
+  const valid = inspection.projects;
+  return {
+    schemaVersion: 1,
+    revision: inspection.revision,
+    projects: valid,
+    currentProjectId: valid[0]?.projectId ?? null,
+  };
 }
 
 /** 把一份单独的作品收进新库（单作品迁移用） */
