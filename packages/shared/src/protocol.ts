@@ -81,7 +81,7 @@ export type BridgeEvent =
       libraryId: string;
       revision: number;
       operationId: string;
-      source: 'commit' | 'restore';
+      source: 'commit' | 'restore' | 'rebuild';
     }
   | { type: 'error'; message: string };
 

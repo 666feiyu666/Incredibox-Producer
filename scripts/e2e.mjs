@@ -218,10 +218,25 @@ async function main() {
   console.log(`CDP    : http://127.0.0.1:${CDP_PORT}`);
 
   readFileSync(BUNDLE);
-  const bridge = spawn(process.execPath, ['packages/bridge/src/server.ts', '--port', String(PORT), '--cdp-port', String(CDP_PORT)], {
-    cwd: ROOT,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  // 验收使用独立的 e2e 库：与日常库、开发库互不影响，也不会与正在运行的 dev 争目录锁
+  const e2eLibraryDir = process.env.IC_E2E_LIBRARY_DIR ?? join(ROOT, '.data', 'e2e', 'library');
+  console.log(`Library: ${e2eLibraryDir}`);
+  const bridge = spawn(
+    process.execPath,
+    [
+      'packages/bridge/src/server.ts',
+      '--port',
+      String(PORT),
+      '--cdp-port',
+      String(CDP_PORT),
+      '--library-dir',
+      e2eLibraryDir,
+    ],
+    {
+      cwd: ROOT,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   bridge.stdout.on('data', (chunk) => process.stdout.write(`\x1b[90m[bridge] ${chunk}\x1b[0m`));
   bridge.stderr.on('data', (chunk) => process.stdout.write(`\x1b[31m[bridge] ${chunk}\x1b[0m`));
 

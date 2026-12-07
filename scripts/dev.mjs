@@ -67,6 +67,10 @@ process.on('SIGTERM', shutdown);
 
 const wsPort = process.env.IC_WS_PORT ?? '9451';
 const cdpPort = process.env.IC_CDP_PORT ?? '9222';
+// 开发测试库与日常库分开：日常作品在 .data/library，开发/调试用 .data/dev/library
+const devLibraryDir = resolve(ROOT, '.data', 'dev', 'library');
+const libraryDir = process.env.IC_LIBRARY_DIR ?? devLibraryDir;
+const libraryArgs = process.env.IC_LIBRARY_DIR ? [] : ['--library-dir', devLibraryDir];
 
 console.log(`
   Incredibox Composer · dev
@@ -75,6 +79,7 @@ console.log(`
   模拟器           http://127.0.0.1:${wsPort}/sim/
   Bridge           ws://127.0.0.1:${wsPort}/host
   CDP              http://127.0.0.1:${cdpPort}
+  项目库（开发）   ${libraryDir}
 `);
 
 run('guest', 'npm', ['--prefix', 'packages/guest', 'run', 'watch'], { shell: isWin });
@@ -84,6 +89,7 @@ run('bridge', process.execPath, [
   wsPort,
   '--cdp-port',
   cdpPort,
+  ...libraryArgs,
   ...(process.env.IC_NO_SIM === '1' ? [] : ['--launch-sim']),
 ]);
 run('host', 'npm', ['--prefix', 'packages/host', 'run', 'dev'], { shell: isWin });

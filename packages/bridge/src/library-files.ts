@@ -6,7 +6,6 @@
  *   <root>/projects/<projectId>/revisions/<n>.v2.json   不可变的作品内容
  *   <root>/recovery/auto/<revision>.json         自动恢复清单
  *   <root>/recovery/checkpoints/<id>.json        删除 / 替换 / 恢复前的恢复点
- *   <root>/imports/<migrationId>/source.json     旧浏览器库迁移原文包
  *   <root>/.tmp/<transactionId>/                 尚未提交的文件
  *   <root>/.writer.lock                          Bridge 写所有权
  *
@@ -31,9 +30,50 @@ import {
 } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { parseComposition, serializeComposition, type CycleComposition } from '@ic/shared';
+import {
+  LIBRARY_FORMAT_VERSION,
+  parseComposition,
+  serializeComposition,
+  type CheckpointReason,
+  type CleanupResult,
+  type CommitProjectInput,
+  type CommitReceipt,
+  type CommitRequest,
+  type CommitResult,
+  type CycleComposition,
+  type LibraryIssue,
+  type LibraryIssueKind,
+  type LibraryManifest,
+  type ManifestProject,
+  type RecoveryEntry,
+  type RecoveryKind,
+  type RecoveryProjectSummary,
+  type RestoreRequest,
+  type RestoreResult,
+  type UnreferencedRevision,
+} from '@ic/shared';
 
-export const LIBRARY_FORMAT_VERSION = 1;
+// 协议类型由 shared 统一定义（Host 也用同一份），这里只转出，保持既有引用不变
+export type {
+  CheckpointReason,
+  CleanupResult,
+  CommitProjectInput,
+  CommitReceipt,
+  CommitRequest,
+  CommitResult,
+  LibraryIssue,
+  LibraryIssueKind,
+  LibraryManifest,
+  ManifestProject,
+  RecoveryEntry,
+  RecoveryKind,
+  RecoveryProjectSummary,
+  RestoreRequest,
+  RestoreResult,
+  UnreferencedRevision,
+};
+
+export { LIBRARY_FORMAT_VERSION };
 export const MANIFEST_NAME = 'library.json';
 export const LOCK_NAME = '.writer.lock';
 /** 项目 ID 只允许这些字符：文件路径由校验过的 ID 推导，不接受任意路径 */
@@ -46,7 +86,6 @@ export interface LibraryPaths {
   projects: string;
   recoveryAuto: string;
   recoveryCheckpoints: string;
-  imports: string;
   tmp: string;
   lock: string;
 }
@@ -58,7 +97,6 @@ export function libraryPaths(root: string): LibraryPaths {
     projects: join(root, 'projects'),
     recoveryAuto: join(root, 'recovery', 'auto'),
     recoveryCheckpoints: join(root, 'recovery', 'checkpoints'),
-    imports: join(root, 'imports'),
     tmp: join(root, '.tmp'),
     lock: join(root, LOCK_NAME),
   };
@@ -80,43 +118,6 @@ export function assertSafeId(id: string): void {
 // ---------------------------------------------------------------------------
 // 清单
 // ---------------------------------------------------------------------------
-
-export interface ManifestProject {
-  projectId: string;
-  /** 不可变作品版本号，从 1 开始 */
-  contentRevision: number;
-  /** 作品文件的 SHA-256 */
-  contentHash: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface MigrationReceipt {
-  migrationId: string;
-  /** 旧来源标识（来源、键名等），迁移证据在 imports/<migrationId>/source.json */
-  source: string;
-  importedAt: number;
-  /** 源 projectId → 目标 projectId */
-  projectMap: Record<string, string>;
-}
-
-export interface CommitReceipt {
-  operationId: string;
-  revision: number;
-  committedAt: number;
-}
-
-export interface LibraryManifest {
-  formatVersion: 1;
-  libraryId: string;
-  /** 单调增加的提交修订；恢复历史内容也产生新修订 */
-  revision: number;
-  currentProjectId: string | null;
-  projects: ManifestProject[];
-  migrations: MigrationReceipt[];
-  /** 最近一次提交的标识，用于回执丢失后的幂等重试 */
-  lastOperation: CommitReceipt | null;
-}
 
 export type ManifestParseResult =
   | { ok: true; manifest: LibraryManifest }
@@ -179,28 +180,6 @@ export function parseManifest(raw: unknown): ManifestParseResult {
     });
   }
 
-  const migrations: MigrationReceipt[] = [];
-  if (raw.migrations !== undefined) {
-    if (!Array.isArray(raw.migrations)) return { ok: false, kind: 'invalid', message: '迁移回执必须是数组' };
-    for (const entry of raw.migrations) {
-      if (!isRecord(entry) || typeof entry.migrationId !== 'string' || typeof entry.source !== 'string') {
-        return { ok: false, kind: 'invalid', message: '迁移回执格式不正确' };
-      }
-      const projectMap: Record<string, string> = {};
-      if (isRecord(entry.projectMap)) {
-        for (const [from, to] of Object.entries(entry.projectMap)) {
-          if (typeof to === 'string') projectMap[from] = to;
-        }
-      }
-      migrations.push({
-        migrationId: entry.migrationId,
-        source: entry.source,
-        importedAt: typeof entry.importedAt === 'number' ? entry.importedAt : 0,
-        projectMap,
-      });
-    }
-  }
-
   let lastOperation: CommitReceipt | null = null;
   if (isRecord(raw.lastOperation) && typeof raw.lastOperation.operationId === 'string') {
     lastOperation = {
@@ -222,7 +201,6 @@ export function parseManifest(raw: unknown): ManifestParseResult {
       revision: raw.revision as number,
       currentProjectId,
       projects,
-      migrations,
       lastOperation,
     },
   };
@@ -241,12 +219,6 @@ export function serializeManifest(manifest: LibraryManifest): string {
         contentHash: p.contentHash,
         createdAt: p.createdAt,
         updatedAt: p.updatedAt,
-      })),
-      migrations: manifest.migrations.map((m) => ({
-        migrationId: m.migrationId,
-        source: m.source,
-        importedAt: m.importedAt,
-        projectMap: m.projectMap,
       })),
       lastOperation: manifest.lastOperation,
     },
@@ -387,14 +359,6 @@ export interface LoadedProject {
   hash: string;
 }
 
-export type LibraryIssueKind = 'missing-file' | 'hash-mismatch' | 'invalid-content' | 'unreadable';
-
-export interface LibraryIssue {
-  projectId: string | null;
-  kind: LibraryIssueKind;
-  message: string;
-}
-
 export interface LibrarySnapshot {
   root: string;
   libraryId: string;
@@ -430,6 +394,10 @@ export interface LibrarySession {
   unreferenced(): UnreferencedRevision[];
   /** 清理未引用版本；`dryRun` 只统计不删除 */
   cleanup(options?: { dryRun?: boolean }): CleanupResult;
+  /** 清单原文：读取失败时也用于下载备份 */
+  manifestRaw(): { ok: true; raw: string } | { ok: false; message: string };
+  /** 删除一条恢复记录（显式清理） */
+  deleteRecovery(id: string): { ok: boolean; message?: string };
   close(): void;
 }
 
@@ -573,7 +541,6 @@ function emptyLibraryManifest(libraryId: string, now: number): { manifest: Libra
           updatedAt: now,
         },
       ],
-      migrations: [],
       lastOperation: null,
     },
   };
@@ -621,7 +588,7 @@ export function openLibrary(options: { dir: string; now?: () => number; sessionI
   if (state === 'empty') {
     if (options.createIfEmpty === false) return fail('needs-recovery', '项目库目录是空目录：未初始化');
     try {
-      for (const dir of [paths.projects, paths.recoveryAuto, paths.recoveryCheckpoints, paths.imports, paths.tmp]) {
+      for (const dir of [paths.projects, paths.recoveryAuto, paths.recoveryCheckpoints, paths.tmp]) {
         ensureDir(dir);
       }
       const { manifest, composition } = emptyLibraryManifest(newLibraryId(now()), now());
@@ -663,6 +630,8 @@ export function openLibrary(options: { dir: string; now?: () => number; sessionI
     restore: (request) => restoreRecovery(paths, request),
     unreferenced: () => listUnreferencedRevisions(paths),
     cleanup: (cleanupOptions) => cleanupUnreferenced(paths, cleanupOptions),
+    manifestRaw: () => readManifestRaw(paths),
+    deleteRecovery: (id) => deleteRecoveryEntry(paths, id),
     close: () => lock.release(),
   };
   return { ok: true, session };
@@ -713,50 +682,6 @@ export function readLibrary(paths: LibraryPaths): LibrarySnapshot {
 // ---------------------------------------------------------------------------
 // 提交
 // ---------------------------------------------------------------------------
-
-export type CheckpointReason = 'before-delete' | 'before-replace' | 'before-restore';
-
-export interface CommitProjectInput {
-  projectId: string;
-  /** 新内容；缺省表示沿用清单里已有的不可变版本 */
-  composition?: CycleComposition;
-}
-
-export interface CommitRequest {
-  libraryId: string;
-  /** 本次变更基于的目录修订；不一致即视为并发冲突 */
-  baseRevision: number;
-  /** 幂等标识：回执丢失后重试不会重复提交 */
-  operationId: string;
-  /** 期望的最终项目列表与顺序；没有内容表示沿用已有版本 */
-  projects: CommitProjectInput[];
-  currentProjectId: string | null;
-  /** 破坏性操作前保存恢复点 */
-  checkpoint?: CheckpointReason;
-  /** 迁移回执整体替换；缺省保留清单里的记录 */
-  migrations?: MigrationReceipt[];
-}
-
-export type CommitFailureReason =
-  | 'library-mismatch'
-  | 'conflict'
-  | 'invalid-content'
-  | 'write-failed'
-  | 'reference-check-failed';
-
-export interface CommitResult {
-  ok: boolean;
-  reason?: CommitFailureReason;
-  message?: string;
-  storedRevision?: number;
-  libraryId?: string;
-  revision?: number;
-  operationId?: string;
-  /** 本次是否真的切换了清单（幂等命中时为 false） */
-  written?: boolean;
-  /** 提交成功但提交后维护失败时的单独提示 */
-  maintenance?: string;
-}
 
 export interface LibraryCheckpoint {
   formatVersion: 1;
@@ -1003,7 +928,6 @@ export function commitLibrary(paths: LibraryPaths, request: CommitRequest, optio
         ? request.currentProjectId
         : (nextProjects[0]?.projectId ?? null),
     projects: nextProjects,
-    migrations: request.migrations ?? manifest.migrations,
     lastOperation: { operationId: request.operationId, revision: nextRevision, committedAt: now() },
   };
 
@@ -1084,26 +1008,6 @@ export function dirStats(path: string): { files: number; bytes: number } {
 // ---------------------------------------------------------------------------
 // 恢复记录
 // ---------------------------------------------------------------------------
-
-export type RecoveryKind = 'auto' | 'checkpoint';
-
-export interface RecoveryEntry {
-  /** `auto:<revision>` 或 checkpoint id */
-  id: string;
-  kind: RecoveryKind;
-  reason: CheckpointReason | 'auto';
-  createdAt: number;
-  libraryId: string;
-  /** 清单修订 */
-  revision: number;
-  projectCount: number;
-}
-
-export interface RecoveryProjectSummary {
-  projectId: string;
-  title: string | null;
-  contentRevision: number;
-}
 
 export type RecoveryReadResult =
   | {
@@ -1234,24 +1138,6 @@ export function readRecoveryEntry(paths: LibraryPaths, id: string): RecoveryRead
   return { ok: true, entry: entryOf(id, parsed), manifest: parsed.manifest, projects, issues };
 }
 
-export interface RestoreRequest {
-  recoveryId: string;
-  /** 恢复同样遵守并发规则：基准修订必须与当前一致 */
-  baseRevision: number;
-  operationId: string;
-}
-
-export type RestoreFailureReason =
-  | 'not-found'
-  | 'invalid-recovery'
-  | 'conflict'
-  | 'library-mismatch'
-  | 'write-failed';
-
-export type RestoreResult =
-  | { ok: true; revision: number; operationId: string; message: string }
-  | { ok: false; reason: RestoreFailureReason; message: string; storedRevision?: number };
-
 /**
  * 用恢复记录的清单内容产生一次新提交。
  * 恢复也保持目标 libraryId、修订递增，并先为当前数据写「恢复前」恢复点。
@@ -1313,7 +1199,6 @@ export function restoreRecovery(
     formatVersion: LIBRARY_FORMAT_VERSION,
     libraryId: current.libraryId,
     revision: nextRevision,
-    migrations: current.migrations,
     lastOperation: { operationId: request.operationId, revision: nextRevision, committedAt: now() },
   };
 
@@ -1373,21 +1258,6 @@ function switchManifest(
       }
     }
   }
-}
-
-export interface UnreferencedRevision {
-  projectId: string;
-  contentRevision: number;
-  file: string;
-  bytes: number;
-}
-
-export interface CleanupResult {
-  ok: boolean;
-  message?: string;
-  candidates: UnreferencedRevision[];
-  deleted: number;
-  bytes: number;
 }
 
 /** 当前清单、所有恢复记录与恢复点里引用到的作品版本 */
@@ -1488,4 +1358,96 @@ export function cleanupTempDirs(paths: LibraryPaths): { removed: number } {
     }
   }
   return { removed };
+}
+
+// ---------------------------------------------------------------------------
+// 清单原文、恢复记录删除与受控重建
+// ---------------------------------------------------------------------------
+
+/** 读取清单原文：用于读取失败时下载备份，不做任何改写 */
+export function readManifestRaw(paths: LibraryPaths): { ok: true; raw: string } | { ok: false; message: string } {
+  try {
+    return { ok: true, raw: readFileSync(paths.manifest, 'utf8') };
+  } catch (error) {
+    return { ok: false, message: `无法读取库清单：${describeError(error)}` };
+  }
+}
+
+/** 删除一条恢复记录；只删这一个文件，不碰当前清单与任何作品版本 */
+export function deleteRecoveryEntry(paths: LibraryPaths, id: string): { ok: boolean; message?: string } {
+  const file = recoveryFilePath(paths, id);
+  if (!file) return { ok: false, message: `恢复记录标识非法：${id}` };
+  if (!existsSync(file)) return { ok: false, message: '恢复记录已不存在' };
+  try {
+    unlinkSync(file);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: `删除恢复记录失败：${describeError(error)}` };
+  }
+}
+
+export interface RebuildResult {
+  ok: boolean;
+  message: string;
+  libraryId?: string;
+  /** 原清单备份位置（没有可读清单时不产生备份） */
+  backup?: string;
+}
+
+/**
+ * 读取失败后的受控重建：先把现有清单原文备份到 `recovery/checkpoints/rebuild-<id>/`，
+ * 再写入一个全新的空库。作品文件与恢复记录保持不动，仍可单独导出或从恢复点找回。
+ * 调用方必须先让用户明确确认；这里不会自动触发。
+ */
+export function rebuildLibrary(options: { dir: string; now?: () => number }): RebuildResult {
+  const paths = libraryPaths(options.dir);
+  try {
+    ensureDir(paths.root);
+  } catch (error) {
+    return { ok: false, message: `无法访问项目库目录：${describeError(error)}` };
+  }
+
+  const acquired = acquireWriterLock(paths, { now: options.now });
+  if (!acquired.ok) return { ok: false, message: acquired.message };
+  const lock = acquired.lock;
+
+  try {
+    const now = (options.now ?? Date.now)();
+    let backup: string | undefined;
+    if (existsSync(paths.manifest)) {
+      const backupDir = join(paths.recoveryCheckpoints, `rebuild-${now.toString(36)}-${randomUUID().slice(0, 6)}`);
+      try {
+        ensureDir(backupDir);
+        const raw = readFileSync(paths.manifest, 'utf8');
+        atomicWriteFile(join(backupDir, MANIFEST_NAME), raw);
+        backup = join(backupDir, MANIFEST_NAME);
+      } catch (error) {
+        // 备份失败就不能重建：否则会丢掉唯一可用的原文
+        return { ok: false, message: `备份原清单失败，已取消重建：${describeError(error)}` };
+      }
+    }
+
+    try {
+      for (const dir of [paths.projects, paths.recoveryAuto, paths.recoveryCheckpoints, paths.tmp]) ensureDir(dir);
+      const { manifest, composition } = emptyLibraryManifest(newLibraryId(now), now);
+      const record = manifest.projects[0]!;
+      writeVersionFile(paths.root, record.projectId, record.contentRevision, composition);
+      atomicWriteFile(paths.manifest, serializeManifest(manifest));
+      try {
+        writeAutoRecovery(paths, manifest, now);
+      } catch {
+        /* 提交已完成，维护失败不影响结果 */
+      }
+      return {
+        ok: true,
+        libraryId: manifest.libraryId,
+        message: backup ? `已重建空库，原清单备份在 ${backup}` : '已重建空库',
+        ...(backup ? { backup } : {}),
+      };
+    } catch (error) {
+      return { ok: false, message: `重建项目库失败：${describeError(error)}` };
+    }
+  } finally {
+    lock.release();
+  }
 }

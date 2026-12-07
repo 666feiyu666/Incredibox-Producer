@@ -27,6 +27,17 @@ export interface BridgeState {
   version: VersionSwitchState | null;
   /** v2 播放前/播放中的可定位问题（来自 Guest 或本地拒绝原因） */
   issues: ValidationIssue[];
+  /**
+   * 项目库清单被提交（本页或其他会话）：同一库的其他页面据此重载或进入冲突。
+   * `at` 只用于让 React 能区分两次相同修订的广播。
+   */
+  libraryEvent: {
+    libraryId: string;
+    revision: number;
+    operationId: string;
+    source: 'commit' | 'restore' | 'rebuild';
+    at: number;
+  } | null;
 }
 
 const EMPTY: BridgeState = {
@@ -41,6 +52,7 @@ const EMPTY: BridgeState = {
   serverVersion: null,
   version: null,
   issues: [],
+  libraryEvent: null,
 };
 
 function bridgeUrl(): string {
@@ -84,6 +96,17 @@ export function useBridge() {
           return { ...prev, version: event.state };
         case 'issues':
           return { ...prev, issues: event.issues };
+        case 'library':
+          return {
+            ...prev,
+            libraryEvent: {
+              libraryId: event.libraryId,
+              revision: event.revision,
+              operationId: event.operationId,
+              source: event.source,
+              at: Date.now(),
+            },
+          };
         case 'error':
           return {
             ...prev,

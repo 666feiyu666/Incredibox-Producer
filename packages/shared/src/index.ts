@@ -9,6 +9,7 @@ export * from './cycle-edits.ts';
 export * from './cycle-compile.ts';
 export * from './library.ts';
 export * from './library-store.ts';
+export * from './library-protocol.ts';
 export const AGENT_GLOBAL = '__INCREDIBOX_AGENT__';
 export const EMIT_BINDING = '__INCREDIBOX_AGENT_EMIT__';
 export const SIM_GLOBAL = '__INCREDIBOX_SIM__';

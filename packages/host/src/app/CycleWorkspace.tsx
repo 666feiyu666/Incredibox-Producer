@@ -38,7 +38,8 @@ import {
   ConflictPanel,
   EmptyLibraryPanel,
   LibraryImportDialog,
-  ReadIssuePanel,
+  LibraryLoadingPanel,
+  LibraryUnavailablePanel,
   saveStateLabel,
   saveStateTone,
 } from '../components/ProjectStatus.tsx';
@@ -96,8 +97,17 @@ export function CycleWorkspace({
   options: RuntimeOptions;
   onOptions: (patch: Partial<RuntimeOptions>) => void;
 }) {
-  const store = useCycleProject();
+  const store = useCycleProject(bridge.libraryEvent);
   const { project } = store;
+
+  // Bridge 重连后若项目库仍不可用，自动重试一次读取（不必手动点重试）
+  const wasConnectedRef = useRef(false);
+  useEffect(() => {
+    if (bridge.connected && !wasConnectedRef.current && store.loadState !== 'ready') {
+      void store.retryLoad();
+    }
+    wasConnectedRef.current = bridge.connected;
+  }, [bridge.connected, store.loadState, store.retryLoad]);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [tool, setTool] = useState<EditorTool>('select');
   const [snap, setSnap] = useState(true);
@@ -254,7 +264,7 @@ export function CycleWorkspace({
 
   const totalCycles = totalCycleCount(project);
   const totalSec = compositionDurationSec(project);
-  const storyBlocked = store.isEmpty || store.readIssue !== null;
+  const storyBlocked = store.isEmpty || !store.canEdit;
 
   const report = useCallback((result: { ok: boolean; message: string }) => {
     setBanner({ tone: result.ok ? 'cyan' : 'rose', text: result.message });
@@ -397,6 +407,7 @@ export function CycleWorkspace({
       {store.conflict && (
         <ConflictPanel
           conflict={store.conflict}
+          draftDiff={store.draftDiff}
           onExportDraft={store.exportJson}
           onMerge={store.mergeDraftIntoLatest}
           onReload={store.reloadLatest}
@@ -404,8 +415,33 @@ export function CycleWorkspace({
         />
       )}
 
-      {(store.saveError || banner) && (
+      {(store.saveError || store.draftError || store.availability || (store.saveState === 'draft' && !store.saveError) || banner) && (
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/70 px-3 py-1.5 text-[11px]">
+          {store.availability && store.canEdit && (
+            <span className="flex items-center gap-2">
+              <Badge tone="rose">项目库</Badge>
+              <span className="text-rose-200">{store.availability.message}</span>
+              <Button variant="ghost" onClick={store.retrySave}>
+                重连
+              </Button>
+            </span>
+          )}
+          {store.draftError && (
+            <span className="flex items-center gap-2">
+              <Badge tone="rose">草稿</Badge>
+              <span className="text-rose-200">{store.draftError}</span>
+            </span>
+          )}
+          {store.saveState === 'draft' && !store.saveError && (
+            <span className="flex items-center gap-2">
+              <Badge tone="amber">草稿</Badge>
+              <span className="text-slate-300">
+                {store.draftAvailable
+                  ? '编辑已保存在浏览器草稿，等目录回执后显示「已保存到项目目录」'
+                  : '浏览器不支持 IndexedDB：草稿只在内存里，请及时导出备份'}
+              </span>
+            </span>
+          )}
           {store.saveError && (
             <span className="flex items-center gap-2">
               <Badge tone="rose">保存</Badge>
@@ -494,23 +530,28 @@ export function CycleWorkspace({
       )}
 
       <div className="flex min-h-0 flex-1 gap-2.5 p-2.5">
-        {store.readIssue ? (
+        {store.loadState === 'loading' ? (
+          <section className="flex min-w-0 flex-1 flex-col">
+            <LibraryLoadingPanel />
+          </section>
+        ) : store.availability && !store.canEdit ? (
           <section className="flex min-w-0 flex-1 flex-col overflow-auto">
-            <ReadIssuePanel
-              issue={store.readIssue}
+            <LibraryUnavailablePanel
+              availability={store.availability}
               recoveries={store.recoveries}
-              onDownloadRaw={store.downloadRawData}
-              onExportRecoverable={store.exportRecoverableProjects}
+              onRetry={store.retryLoad}
+              onDownloadRaw={store.downloadManifestRaw}
               onRebuild={store.rebuildEmptyLibrary}
               onPreviewRecovery={store.previewRecovery}
               onRestoreRecovery={store.restoreRecovery}
+              onDeleteRecovery={store.deleteRecovery}
               onResult={report}
             />
           </section>
         ) : store.isEmpty ? (
           <section className="flex min-w-0 flex-1 flex-col">
             <EmptyLibraryPanel
-              storage={store.storage}
+              location={store.location}
               onCreate={store.createProject}
               onImportComposition={() => void store.importFromFile().then(report)}
               onImportLibrary={() =>
@@ -620,13 +661,18 @@ export function CycleWorkspace({
                   report({ ok: outcome.status === 'preview', message: outcome.message }),
                 )
               }
-              storage={store.storage}
+              location={store.location}
               recoveries={store.recoveries}
               onPreviewRecovery={store.previewRecovery}
               onRestoreRecovery={store.restoreRecovery}
               libraryUndo={store.libraryUndo}
               onUndoLibraryOp={store.undoLibraryOp}
               onResult={report}
+              onPreviewCleanup={store.previewCleanup}
+              onCleanup={store.runCleanup}
+              otherDraftCount={store.otherDraftCount}
+              onDeleteRecovery={store.deleteRecovery}
+              onClearLocalDrafts={store.clearLocalDrafts}
             />
           )}
           {tab === 'inspect' && (

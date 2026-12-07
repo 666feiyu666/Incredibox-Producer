@@ -18,6 +18,8 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       '/host': { target: BRIDGE, ws: true, changeOrigin: true },
+      // 项目库接口也走同一个 Bridge：开发入口与托管入口读写同一目录
+      '/library': { target: BRIDGE, changeOrigin: true },
       '/health': { target: BRIDGE, changeOrigin: true },
       '/state': { target: BRIDGE, changeOrigin: true },
       '/eval': { target: BRIDGE, changeOrigin: true },

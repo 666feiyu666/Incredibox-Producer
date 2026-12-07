@@ -34,6 +34,14 @@ npm run dev
 
 `npm run sim` 构建 Guest 并启动 Bridge/模拟器；首次使用托管界面前先运行 `npm run build` 生成 Host 静态文件。开发模式由 Vite 提供界面。
 
+作品主库是 Bridge 管理的本地目录，Bridge 启动时会打印实际位置与 `libraryId`。日常作品在仓库根的 `.data\library`；`npm run dev` 用开发库 `.data\dev\library`，`npm run test:e2e` 用验收库 `.data\e2e\library`，三者互不影响、可以同时运行。三份目录都在 `.gitignore` 的 `.data/` 下，开发库与验收库可以直接删掉重建。需要换位置时用绝对路径指定（可以指向仓库内 `.data` 或仓库外独立目录，但不能指向构建产物、源码目录或系统临时目录）：
+
+```powershell
+node packages/bridge/src/server.ts --library-dir D:\Incredibox-Library
+```
+
+开发入口与托管入口连接同一 Bridge 时读写同一目录；换浏览器不会换库。
+
 ## 使用
 
 选择作品版本，创建片段，设置七槽位与效果；试听后复制变体、排序和设置重复，保存或导出 JSON。具体交互见 [编辑界面](./editor.md)，槽位继承和时间规则见 [音乐项目](./music-project.md)。
@@ -46,13 +54,13 @@ npm run dev
 | --- | --- |
 | 未连接 | 游戏是否通过 Steam 带调试端口启动；Bridge 是否运行；/health 与 /state |
 | 界面打不开 | 开发模式检查 Vite；9451 托管模式检查是否构建 Host |
-| 换入口后项目库为空 | 核对页面连接的 Bridge 与显示的库位置；浏览器旧库需要回原来源迁移或导出。规则见 [存储与标识](./music-project.md#存储与标识)，接入状态见 [工作文档](./working.md#本地项目库目录落地) |
+| 看不到作品 / 项目库不可用 | 核对 `/health` 里的 `library.dir` 与 `libraryId`；另一个 Bridge 是否占用同一目录、目录是否缺清单。旧版本的浏览器数据可以先用导出文件再从界面导入。规则见 [存储与标识](./music-project.md#存储与标识) |
 | 换装/静音无反应 | 游戏是否前台、是否有 bonus/菜单遮罩、槽位和图标探测是否正确 |
 | 版本不一致 | 使用切版本入口；失败时手动进入目标版本 mix 界面，再探测 |
 | 时间未知或起播失准 | 检查循环观测与校准来源；清空舞台可能失去音频相位，不能把任意 BPM 当作对齐 |
 | 转场或密集效果被阻塞 | 按问题位置检查音色占用、空槽和尾部静音窗口；设备限制见 [游戏控制](./game-control.md) |
 
-诊断入口保留探测、DOM 选择器画像、手动校准与日志。Bridge 提供 `GET /state`、`GET /screenshot`、`POST /eval`、`POST /input`、`POST /reload` 用于开发排障；截图可能将游戏带到前台。游戏内控制台入口为 `window.__INCREDIBOX_AGENT__`，可用 `status()`、`probe()` 检查。
+诊断入口保留探测、DOM 选择器画像、手动校准与日志。Bridge 提供 `GET /state`、`GET /screenshot`、`POST /eval`、`POST /input`、`POST /reload` 用于开发排障；项目库接口为 `GET /library`、`POST /library/commit`、`GET /library/recovery`、`POST /library/recovery/restore`、`DELETE /library/recovery/:id`、`GET /library/unreferenced`、`POST /library/cleanup`、`GET /library/manifest-raw`、`POST /library/rebuild`；截图可能将游戏带到前台。游戏内控制台入口为 `window.__INCREDIBOX_AGENT__`，可用 `status()`、`probe()` 检查。
 
 ## 常用命令
 
@@ -63,7 +71,7 @@ npm run dev
 | npm run bridge | 单独运行 Bridge |
 | npm run build | 构建 Guest 与 Host |
 | npm run typecheck | 四个包的类型检查 |
-| npm test | 单元测试 |
+| npm test | 单元测试与 Host 保存流程集成测试（真实 Bridge + jsdom + fake-indexeddb，使用 `.data/test` 隔离目录） |
 | npm run test:e2e | 浏览器与模拟器端到端测试 |
 | npm run verify | 类型检查、单测、构建及端到端测试 |
 | node aicomposer/cli.mjs compose/check/play | AI 辅助创作工具，用法见 [aicomposer](./aicomposer.md) |

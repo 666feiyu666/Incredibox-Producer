@@ -1,24 +1,33 @@
 import { useState } from 'react';
-import type { RecoveryMeta } from '@ic/shared';
+import type { RecoveryEntry } from '@ic/shared';
 import { Badge, Button, Panel, cx } from './ui.tsx';
 import {
   type ActionResult,
+  type CleanupPreview,
   type ConflictState,
+  type DraftDiff,
+  type LibraryAvailability,
   type LibraryImportPreview,
-  type ReadIssue,
+  type LibraryLocation,
   type RecoveryPreviewOutcome,
   type SaveState,
-  type StorageLocation,
 } from '../app/useCycleProject.ts';
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 const SAVE_LABEL: Record<SaveState, string> = {
   clean: '无修改',
-  pending: '待保存',
-  saving: '保存中…',
-  saved: '已保存',
+  pending: '待提交',
+  saving: '提交中…',
+  saved: '已保存到项目目录',
+  draft: '草稿已保存在浏览器，待同步',
   failed: '保存失败',
   conflict: '保存冲突',
-  blocked: '需要恢复',
+  blocked: '项目库不可用',
 };
 
 export function saveStateLabel(state: SaveState): string {
@@ -27,65 +36,102 @@ export function saveStateLabel(state: SaveState): string {
 
 export function saveStateTone(state: SaveState): 'slate' | 'cyan' | 'amber' | 'rose' {
   if (state === 'failed' || state === 'conflict' || state === 'blocked') return 'rose';
-  if (state === 'pending' || state === 'saving') return 'amber';
+  if (state === 'pending' || state === 'saving' || state === 'draft') return 'amber';
   if (state === 'saved') return 'cyan';
   return 'slate';
 }
 
-/** 存储位置说明：不同来源是各自独立的项目库（docs/music-project.md「存储与标识」） */
-export function StorageLocationLine({ storage }: { storage: StorageLocation }) {
+/** 主库位置：Bridge 返回的库身份与绝对目录；来源（端口 / 浏览器）不再决定库位置 */
+export function LibraryLocationLine({ location }: { location: LibraryLocation | null }) {
+  const [copied, setCopied] = useState(false);
+  if (!location) {
+    return (
+      <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-1.5 text-[10px] text-slate-500">
+        还没有读取到项目库位置（等待 Bridge 返回）
+      </div>
+    );
+  }
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-2 py-1.5 text-[10px] leading-relaxed text-slate-500">
-      <div className="text-slate-400">保存位置：{storage.label}</div>
-      <div className="break-all font-mono text-[9.5px]">
-        {storage.origin}
-        {storage.path} · localStorage
+      <div className="text-slate-400">
+        保存位置：{location.label}（Bridge 文件主库）
       </div>
-      <div className="break-all font-mono text-[9.5px]">{storage.key}</div>
-      <div className="mt-1 text-slate-600">换浏览器或换来源（端口不同）会看到另一份项目库；用导出/导入交换作品。</div>
+      <div className="break-all font-mono text-[9.5px] text-slate-400">{location.root}</div>
+      <div className="break-all font-mono text-[9.5px]">
+        库 {location.libraryId} · 修订 {location.revision}
+      </div>
+      <div className="mt-1 flex items-center gap-1.5">
+        <Button
+          className="px-1.5 py-0.5 text-[10px]"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(location.root);
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            } catch {
+              setCopied(false);
+            }
+          }}
+        >
+          {copied ? '已复制' : '复制路径'}
+        </Button>
+        <span className="text-slate-600">换浏览器也读写同一目录；导出文件是独立备份。</span>
+      </div>
     </div>
   );
 }
 
-/** 恢复点列表：先预览再恢复，恢复提交失败时保留现有数据 */
+/** 恢复点列表：先预览再恢复；恢复同样按目录修订提交 */
 export function RecoveryList({
   entries,
   onPreview,
   onRestore,
+  onDelete,
   onResult,
-  compact,
 }: {
-  entries: RecoveryMeta[];
-  onPreview: (id: string) => RecoveryPreviewOutcome;
+  entries: RecoveryEntry[];
+  onPreview: (id: string) => Promise<RecoveryPreviewOutcome>;
   onRestore: (id: string) => Promise<ActionResult>;
+  onDelete?: (id: string) => Promise<ActionResult>;
   onResult?: (result: ActionResult) => void;
-  compact?: boolean;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ id: string; result: RecoveryPreviewOutcome } | null>(null);
+  const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (entries.length === 0) {
-    return <div className="px-1 py-1 text-[10.5px] text-slate-600">还没有恢复记录（自动快照随每次保存滚动更新）</div>;
+    return <div className="px-1 py-1 text-[10.5px] text-slate-600">还没有恢复记录（自动快照随每次提交滚动更新）</div>;
   }
 
   return (
     <div className="space-y-1">
       {entries.map((entry) => {
-        const preview = expanded === entry.id ? onPreview(entry.id) : null;
+        const shown = preview?.id === entry.id ? preview.result : null;
         return (
           <div key={entry.id} className="rounded border border-slate-800 bg-slate-950/50 px-1.5 py-1 text-[10.5px]">
             <div className="flex items-center gap-1.5">
-              <Badge tone={entry.id === 'auto' ? 'slate' : 'cyan'}>{reasonOf(entry)}</Badge>
+              <Badge tone={entry.kind === 'auto' ? 'slate' : 'cyan'}>{reasonOf(entry)}</Badge>
               <span className="text-slate-400">{new Date(entry.createdAt).toLocaleString('zh-CN', { hour12: false })}</span>
               <span className="text-slate-600">{entry.projectCount} 个项目</span>
               <span className="ml-auto flex gap-1">
                 <button
                   type="button"
                   className="text-slate-500 hover:text-slate-200"
-                  onClick={() => {
-                    setExpanded(expanded === entry.id ? null : entry.id);
+                  onClick={async () => {
+                    if (expanded === entry.id) {
+                      setExpanded(null);
+                      setPreview(null);
+                      return;
+                    }
+                    setExpanded(entry.id);
                     setPending(null);
+                    setLoading(true);
+                    const result = await onPreview(entry.id);
+                    setPreview({ id: entry.id, result });
+                    setLoading(false);
                   }}
                 >
                   {expanded === entry.id ? '收起' : '预览'}
@@ -103,34 +149,65 @@ export function RecoveryList({
                       onResult?.(result);
                     }}
                   >
-                    {busy && pending === entry.id ? '恢复中…' : '确认恢复'}
+                    {busy ? '恢复中…' : '确认恢复'}
                   </button>
                 ) : (
                   <button
                     type="button"
                     className="text-cyan-300 hover:text-cyan-200"
-                    onClick={() => {
+                    onClick={async () => {
                       setExpanded(entry.id);
                       setPending(entry.id);
+                      setLoading(true);
+                      const result = await onPreview(entry.id);
+                      setPreview({ id: entry.id, result });
+                      setLoading(false);
                     }}
                   >
                     恢复
                   </button>
                 )}
+                {onDelete &&
+                  (pendingDelete === entry.id ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className="text-rose-300 hover:text-rose-200 disabled:opacity-40"
+                      onClick={async () => {
+                        setBusy(true);
+                        const result = await onDelete(entry.id);
+                        setBusy(false);
+                        setPendingDelete(null);
+                        onResult?.(result);
+                      }}
+                    >
+                      {busy ? '删除中…' : '确认删除'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-slate-500 hover:text-rose-300"
+                      onClick={() => {
+                        setPendingDelete(entry.id);
+                        setPending(null);
+                      }}
+                    >
+                      删除
+                    </button>
+                  ))}
               </span>
             </div>
-            {preview && (
-              <div className={cx('mt-1 space-y-0.5 text-[10px]', preview.ok ? 'text-slate-500' : 'text-rose-300')}>
-                {preview.ok ? (
-                  <>
-                    <div>
-                      修订 {preview.preview.revision} · {preview.preview.titles.join('、') || '（空库）'}
-                      {preview.preview.projectCount > preview.preview.titles.length ? ' …' : ''}
-                    </div>
-                    {!compact && <div className="text-slate-600">恢复会先为当前数据建立恢复点，再按并发规则提交。</div>}
-                  </>
+            {expanded === entry.id && (
+              <div className={cx('mt-1 space-y-0.5 text-[10px]', !shown || shown.ok ? 'text-slate-500' : 'text-rose-300')}>
+                {loading && !shown ? (
+                  '读取恢复记录…'
+                ) : shown && shown.ok ? (
+                  <div>
+                    修订 {shown.preview.revision} · {shown.preview.titles.join('、') || '（空库）'}
+                    {shown.preview.projectCount > shown.preview.titles.length ? ' …' : ''}
+                  </div>
                 ) : (
-                  preview.message
+                  (shown && !shown.ok ? shown.message : '')
                 )}
               </div>
             )}
@@ -141,7 +218,7 @@ export function RecoveryList({
   );
 }
 
-function reasonOf(entry: RecoveryMeta): string {
+function reasonOf(entry: RecoveryEntry): string {
   switch (entry.reason) {
     case 'auto':
       return '自动快照';
@@ -156,72 +233,172 @@ function reasonOf(entry: RecoveryMeta): string {
   }
 }
 
-/** 读取失败：保护原文、暂停自动写入，提供下载 / 提取 / 恢复 / 重建 */
-export function ReadIssuePanel({
-  issue,
-  recoveries,
-  onDownloadRaw,
-  onExportRecoverable,
-  onRebuild,
-  onPreviewRecovery,
-  onRestoreRecovery,
+/** 历史版本清理：先统计再确认；当前清单与任何恢复记录引用的文件都不会被删 */
+export function CleanupControls({
+  onPreview,
+  onCleanup,
   onResult,
 }: {
-  issue: ReadIssue;
-  recoveries: RecoveryMeta[];
-  onDownloadRaw: () => ActionResult;
-  onExportRecoverable: () => ActionResult;
-  onRebuild: () => Promise<ActionResult>;
-  onPreviewRecovery: (id: string) => RecoveryPreviewOutcome;
-  onRestoreRecovery: (id: string) => Promise<ActionResult>;
+  onPreview: () => Promise<CleanupPreview>;
+  onCleanup: () => Promise<ActionResult>;
   onResult: (result: ActionResult) => void;
 }) {
-  const [rebuilding, setRebuilding] = useState(false);
+  const [preview, setPreview] = useState<CleanupPreview | null>(null);
+  const [busy, setBusy] = useState(false);
   return (
-    <div className="m-2.5 space-y-2">
-      <Panel title="读取失败 · 需要恢复" bodyClassName="p-3 space-y-2">
-        <div className="text-[11px] leading-relaxed text-rose-200">{issue.message}</div>
-        <div className="text-[10.5px] leading-relaxed text-slate-500">
-          存储里的原始数据保持不动，自动保存已暂停。可以下载原文、单独导出能读的作品，或从恢复点恢复；确认放弃后才会重建空库。
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          <Button className="px-2 py-1 text-[10.5px]" disabled={!issue.hasRaw} onClick={() => onResult(onDownloadRaw())}>
-            下载原始数据
-          </Button>
-          <Button
-            className="px-2 py-1 text-[10.5px]"
-            disabled={issue.recoverableCount === 0}
-            onClick={() => onResult(onExportRecoverable())}
-          >
-            导出可读作品（{issue.recoverableCount}）
-          </Button>
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          className="px-1.5 py-0.5 text-[10px]"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            const result = await onPreview();
+            setBusy(false);
+            setPreview(result);
+            if (!result.ok) onResult({ ok: false, message: result.message });
+          }}
+        >
+          {busy ? '统计中…' : '统计历史版本'}
+        </Button>
+        {preview && preview.ok && preview.count > 0 && (
           <Button
             variant="danger"
-            className="px-2 py-1 text-[10.5px]"
-            disabled={rebuilding}
+            className="px-1.5 py-0.5 text-[10px]"
+            disabled={busy}
             onClick={async () => {
-              setRebuilding(true);
-              const result = await onRebuild();
-              setRebuilding(false);
+              setBusy(true);
+              const result = await onCleanup();
+              setBusy(false);
+              setPreview(null);
               onResult(result);
             }}
           >
-            {rebuilding ? '重建中…' : '放弃原数据并重建空库'}
+            确认清理 {preview.count} 个
           </Button>
-        </div>
-        {issue.issues.length > 0 && (
-          <div className="max-h-32 space-y-0.5 overflow-auto rounded border border-slate-800 bg-slate-950/60 p-1.5 text-[10px] text-rose-200">
-            {issue.issues.map((item, index) => (
-              <div key={`${item.projectId ?? 'x'}-${index}`}>
-                {item.projectId ? `项目 ${item.projectId}：` : ''}
-                {item.message}
-              </div>
-            ))}
-          </div>
         )}
+      </div>
+      {preview && <div className={cx('text-[10px]', preview.ok ? 'text-slate-500' : 'text-rose-300')}>{preview.message}</div>}
+      {preview && preview.ok && preview.items.length > 0 && (
+        <div className="max-h-24 space-y-0.5 overflow-auto rounded border border-slate-800 bg-slate-950/60 p-1.5 font-mono text-[9.5px] text-slate-500">
+          {preview.items.slice(0, 8).map((item) => (
+            <div key={`${item.projectId}-${item.contentRevision}`}>
+              {item.projectId} · v{item.contentRevision} · {formatSize(item.bytes)}
+            </div>
+          ))}
+          {preview.items.length > 8 && <div>…共 {preview.items.length} 个</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 首屏读取中：暂不开放作品编辑（docs/editor.md「读取中」） */
+export function LibraryLoadingPanel() {
+  return (
+    <div className="flex flex-1 items-center justify-center p-4">
+      <div className="space-y-1 text-center">
+        <div className="text-[12px] text-slate-300">正在读取项目库…</div>
+        <div className="text-[10.5px] text-slate-500">从 Bridge 读取目录清单与作品，完成后才能编辑</div>
+      </div>
+    </div>
+  );
+}
+
+/** 项目库不可用：Bridge 未连接、目录被占用、目录非空缺清单、清单损坏… */
+export function LibraryUnavailablePanel({
+  availability,
+  recoveries,
+  onRetry,
+  onDownloadRaw,
+  onRebuild,
+  onPreviewRecovery,
+  onRestoreRecovery,
+  onDeleteRecovery,
+  onResult,
+}: {
+  availability: LibraryAvailability;
+  recoveries: RecoveryEntry[];
+  onRetry: () => Promise<ActionResult>;
+  onDownloadRaw: () => Promise<ActionResult>;
+  onRebuild: () => Promise<ActionResult>;
+  onPreviewRecovery: (id: string) => Promise<RecoveryPreviewOutcome>;
+  onRestoreRecovery: (id: string) => Promise<ActionResult>;
+  onDeleteRecovery: (id: string) => Promise<ActionResult>;
+  onResult: (result: ActionResult) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [confirmRebuild, setConfirmRebuild] = useState(false);
+  return (
+    <div className="m-2.5 space-y-2 overflow-auto">
+      <Panel title="项目库不可用 · 需要恢复" bodyClassName="p-3 space-y-2">
+        <div className="text-[11px] leading-relaxed text-rose-200">{availability.message}</div>
+        <div className="text-[10.5px] leading-relaxed text-slate-500">
+          原因：<code className="text-slate-400">{availability.reason}</code>
+          {availability.root ? (
+            <>
+              {' '}· 目录 <code className="break-all text-slate-400">{availability.root}</code>
+            </>
+          ) : null}
+        </div>
+        <div className="text-[10.5px] leading-relaxed text-slate-500">
+          Host 不会自动改用其他目录：先处理目录问题（另一个 Bridge 正在使用、清单缺失或损坏），再用恢复点或文件备份找回内容；确实无法修复时，可以下载清单原文留档后重建空库。作品文件与恢复记录不会被删除。游戏控制不受影响。
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            className="px-2 py-1 text-[10.5px]"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const result = await onRetry();
+              setBusy(false);
+              onResult(result);
+            }}
+          >
+            {busy ? '重试中…' : '重试读取'}
+          </Button>
+          <Button
+            className="px-2 py-1 text-[10.5px]"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const result = await onDownloadRaw();
+              setBusy(false);
+              onResult(result);
+            }}
+          >
+            下载清单原文
+          </Button>
+          {confirmRebuild ? (
+            <Button
+              variant="danger"
+              className="px-2 py-1 text-[10.5px]"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                const result = await onRebuild();
+                setBusy(false);
+                setConfirmRebuild(false);
+                onResult(result);
+              }}
+            >
+              {busy ? '重建中…' : '确认放弃并重建空库'}
+            </Button>
+          ) : (
+            <Button className="px-2 py-1 text-[10.5px]" onClick={() => setConfirmRebuild(true)}>
+              放弃原数据并重建空库
+            </Button>
+          )}
+        </div>
       </Panel>
       <Panel title="恢复点" bodyClassName="overflow-auto p-2">
-        <RecoveryList entries={recoveries} onPreview={onPreviewRecovery} onRestore={onRestoreRecovery} onResult={onResult} />
+        <RecoveryList
+          entries={recoveries}
+          onPreview={onPreviewRecovery}
+          onRestore={onRestoreRecovery}
+          onDelete={onDeleteRecovery}
+          onResult={onResult}
+        />
       </Panel>
     </div>
   );
@@ -230,12 +407,14 @@ export function ReadIssuePanel({
 /** 保存冲突：旧页面不能覆盖新结果，草稿可以导出或作为新项目合入 */
 export function ConflictPanel({
   conflict,
+  draftDiff,
   onExportDraft,
   onMerge,
   onReload,
   onResult,
 }: {
   conflict: ConflictState;
+  draftDiff?: DraftDiff | null;
   onExportDraft: () => void;
   onMerge: () => Promise<ActionResult>;
   onReload: () => Promise<ActionResult>;
@@ -247,6 +426,18 @@ export function ConflictPanel({
     <div className="flex flex-wrap items-center gap-2 border-b border-rose-900/60 bg-rose-950/30 px-3 py-1.5 text-[11px]">
       <Badge tone="rose">冲突</Badge>
       <span className="text-rose-200">{conflict.message}</span>
+      {draftDiff && (
+        <span className="w-full text-[10.5px] text-slate-400">
+          草稿相对目录：修改 {draftDiff.changed.length} · 草稿新增 {draftDiff.added.length} · 目录独有{' '}
+          {draftDiff.removed.length} · 相同 {draftDiff.sameCount}
+          {draftDiff.changed.length + draftDiff.added.length > 0 && (
+            <span className="text-slate-500">
+              （{draftDiff.changed.concat(draftDiff.added).slice(0, 4).join('、')}
+              {draftDiff.removed.length > 0 ? `；目录独有：${draftDiff.removed.slice(0, 3).join('、')}` : ''}）
+            </span>
+          )}
+        </span>
+      )}
       <span className="ml-auto flex flex-wrap gap-1.5">
         <Button className="px-2 py-1 text-[10.5px]" onClick={onExportDraft}>
           导出本地草稿
@@ -290,13 +481,13 @@ export function ConflictPanel({
 
 /** 空库：没有可编辑作品，只留新建与导入入口 */
 export function EmptyLibraryPanel({
-  storage,
+  location,
   onCreate,
   onImportComposition,
   onImportLibrary,
   onExportLibrary,
 }: {
-  storage: StorageLocation;
+  location: LibraryLocation | null;
   onCreate: () => void;
   onImportComposition: () => void;
   onImportLibrary: () => void;
@@ -307,7 +498,7 @@ export function EmptyLibraryPanel({
       <div className="w-full max-w-md space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
         <div className="text-[12px] font-semibold text-slate-200">项目库是空的</div>
         <div className="text-[11px] leading-relaxed text-slate-500">
-          新建一份作品，或导入 `.v2.json` 单作品 / 整库备份。空库已保存，刷新后仍会是空库。
+          新建一份作品，或导入 `.v2.json` 单作品 / 整库备份。空库已提交到项目目录，刷新后仍会是空库。
         </div>
         <div className="flex flex-wrap gap-1.5">
           <Button variant="primary" className="px-2.5 py-1 text-[11px]" onClick={onCreate}>
@@ -323,7 +514,7 @@ export function EmptyLibraryPanel({
             ⇧ 导出整库
           </Button>
         </div>
-        <StorageLocationLine storage={storage} />
+        <LibraryLocationLine location={location} />
       </div>
     </div>
   );
@@ -360,7 +551,7 @@ export function LibraryImportDialog({
             {preview.titles.join('、') || '（空库）'}
             {preview.projectCount > preview.titles.length ? ' …' : ''}
           </div>
-          <div className="text-[10.5px] text-slate-600">替换前会为当前项目库建立恢复点；提交失败时原库与草稿保持不变。</div>
+          <div className="text-[10.5px] text-slate-600">替换前 Bridge 会为当前项目库建立恢复点；提交失败时原库与草稿保持不变。</div>
         </div>
         {error && <div className="text-[10.5px] text-rose-300">{error}</div>}
         <div className="flex justify-end gap-1.5">

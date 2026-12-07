@@ -9,7 +9,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { CycleComposition } from '@ic/shared';
 import {
+  libraryPaths,
   openLibrary,
+  readManifestRaw,
+  rebuildLibrary,
   type CommitRequest,
   type LibrarySession,
   type RestoreResult,
@@ -23,7 +26,7 @@ export interface LibraryHostHooks {
     libraryId: string;
     revision: number;
     operationId: string;
-    source: 'commit' | 'restore';
+    source: 'commit' | 'restore' | 'rebuild';
   }) => void;
 }
 
@@ -73,7 +76,12 @@ export class LibraryHost {
   }
 
   /** 提交成功后通知所有 Host：它们是同一条清单的其他读者 */
-  notifyCommitted(info: { libraryId: string; revision: number; operationId: string; source: 'commit' | 'restore' }): void {
+  notifyCommitted(info: {
+    libraryId: string;
+    revision: number;
+    operationId: string;
+    source: 'commit' | 'restore' | 'rebuild';
+  }): void {
     this.revision = info.revision;
     this.hooks.onCommitted?.(info);
   }
@@ -81,6 +89,25 @@ export class LibraryHost {
   /** 提交已成功但后续维护失败之类的非致命问题 */
   reportWarning(message: string): void {
     this.hooks.log?.('warn', message);
+  }
+
+  /**
+   * 用户确认后的受控重建：先释放本进程写锁，再走独立的重建流程（先备份原清单）。
+   * 只用于读取失败、没有其他可用入口的情况。
+   */
+  rebuild(): { ok: boolean; message: string; libraryId?: string } {
+    this.close();
+    const result = rebuildLibrary({ dir: this.dir });
+    if (result.ok) {
+      this.failure = null;
+      this.revision = null;
+      this.ensure();
+    }
+    return {
+      ok: result.ok,
+      message: result.message,
+      ...(result.libraryId ? { libraryId: result.libraryId } : {}),
+    };
   }
 
   get status(): LibraryStatus {
@@ -194,7 +221,6 @@ function parseCommitRequest(value: unknown): ParsedCommit {
       projects,
       currentProjectId,
       ...(rawCheckpoint ? { checkpoint: rawCheckpoint } : {}),
-      ...(Array.isArray(value.migrations) ? { migrations: value.migrations as CommitRequest['migrations'] } : {}),
     },
   };
 }
@@ -229,6 +255,11 @@ export function createLibraryApi(host: LibraryHost): LibraryApi {
     }
     if (path === '/library/unreferenced' && method === 'GET') return getUnreferenced(res);
     if (path === '/library/cleanup' && method === 'POST') return postCleanup(req, res);
+    if (path === '/library/manifest-raw' && method === 'GET') return getManifestRaw(res);
+    if (path === '/library/rebuild' && method === 'POST') return postRebuild(req, res);
+    if (path.startsWith('/library/recovery/') && path !== '/library/recovery/restore' && method === 'DELETE') {
+      return deleteRecovery(res, decodeURIComponent(path.slice('/library/recovery/'.length)));
+    }
     sendJson(res, 405, { ok: false, message: `不支持的项目库请求：${method} ${path}` });
   }
 
@@ -255,7 +286,6 @@ export function createLibraryApi(host: LibraryHost): LibraryApi {
         revision: snapshot.manifest.revision,
         currentProjectId: snapshot.manifest.currentProjectId,
         lastOperation: snapshot.manifest.lastOperation,
-        migrations: snapshot.manifest.migrations,
         projects: snapshot.projects.map((project) => ({
           projectId: project.projectId,
           contentRevision: project.contentRevision,
@@ -382,6 +412,43 @@ export function createLibraryApi(host: LibraryHost): LibraryApi {
     } catch (error) {
       sendJson(res, 500, { ok: false, message: `无法核对引用：${describeError(error)}` });
     }
+  }
+
+  /** 清单原文：不依赖写会话，读取失败时也能下载备份 */
+  function getManifestRaw(res: ServerResponse): void {
+    const result = readManifestRaw(libraryPaths(host.dir));
+    if (!result.ok) return sendJson(res, 404, { ok: false, message: result.message });
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(result.raw);
+  }
+
+  async function postRebuild(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readJsonBody(req);
+    if (!body.ok) return sendJson(res, 400, { ok: false, message: body.message });
+    if (!(isRecord(body.value) && body.value.confirm === true)) {
+      return sendJson(res, 400, {
+        ok: false,
+        message: '重建空库需要显式确认（confirm: true）：原清单会先备份，作品文件与恢复记录保持不动',
+      });
+    }
+    const result = host.rebuild();
+    if (result.ok) {
+      host.notifyCommitted({
+        libraryId: result.libraryId ?? host.status.libraryId ?? '',
+        revision: 1,
+        operationId: `rebuild-${Date.now()}`,
+        source: 'rebuild',
+      });
+      host.reportWarning(result.message);
+    }
+    sendJson(res, result.ok ? 200 : 500, result);
+  }
+
+  function deleteRecovery(res: ServerResponse, id: string): void {
+    const session = readyOr503(res);
+    if (!session) return;
+    const result = session.deleteRecovery(id);
+    sendJson(res, result.ok ? 200 : 404, result);
   }
 
   async function postCleanup(req: IncomingMessage, res: ServerResponse): Promise<void> {

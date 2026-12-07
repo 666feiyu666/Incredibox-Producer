@@ -2,18 +2,19 @@ import { useState } from 'react';
 import {
   type LogEntry,
   type ProbeReport,
-  type RecoveryMeta,
+  type RecoveryEntry,
   type RuntimeOptions,
   type GuestInfo,
 } from '@ic/shared';
 import { Badge, Button, Field, NumberInput, Panel, Select, TextInput, cx } from './ui.tsx';
 import {
   type ActionResult,
+  type CleanupPreview,
+  type LibraryLocation,
   type ProjectSummary,
   type RecoveryPreviewOutcome,
-  type StorageLocation,
 } from '../app/useCycleProject.ts';
-import { RecoveryList, StorageLocationLine } from './ProjectStatus.tsx';
+import { CleanupControls, LibraryLocationLine, RecoveryList } from './ProjectStatus.tsx';
 
 export type SideTab = 'projects' | 'inspect' | 'settings' | 'log' | 'probe';
 
@@ -67,13 +68,18 @@ export function ProjectsPanel({
   onReorder,
   onExportLibrary,
   onImportLibrary,
-  storage,
+  location,
   recoveries,
   onPreviewRecovery,
   onRestoreRecovery,
   libraryUndo,
   onUndoLibraryOp,
   onResult,
+  onPreviewCleanup,
+  onCleanup,
+  otherDraftCount,
+  onDeleteRecovery,
+  onClearLocalDrafts,
 }: {
   projects: ProjectSummary[];
   currentProjectId: string | null;
@@ -85,13 +91,18 @@ export function ProjectsPanel({
   onReorder: (from: number, to: number) => void;
   onExportLibrary: () => void;
   onImportLibrary: () => void;
-  storage: StorageLocation;
-  recoveries: RecoveryMeta[];
-  onPreviewRecovery: (id: string) => RecoveryPreviewOutcome;
+  location: LibraryLocation | null;
+  recoveries: RecoveryEntry[];
+  onPreviewRecovery: (id: string) => Promise<RecoveryPreviewOutcome>;
   onRestoreRecovery: (id: string) => Promise<ActionResult>;
   libraryUndo: { label: string } | null;
   onUndoLibraryOp: () => void;
   onResult: (result: ActionResult) => void;
+  onPreviewCleanup: () => Promise<CleanupPreview>;
+  onCleanup: () => Promise<ActionResult>;
+  otherDraftCount: number;
+  onDeleteRecovery: (id: string) => Promise<ActionResult>;
+  onClearLocalDrafts: () => Promise<ActionResult>;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -158,6 +169,19 @@ export function ProjectsPanel({
         ))}
         {projects.length === 0 && <div className="text-[11px] text-slate-600">还没有项目，点「＋ 新建」创建第一份作品</div>}
 
+        {otherDraftCount > 0 && (
+          <div className="space-y-1 rounded border border-amber-900/60 bg-amber-950/30 px-2 py-1 text-[10.5px] leading-relaxed text-amber-200">
+            <div>另一个页面还有 {otherDraftCount} 份未同步草稿：这里只提示，不会自动应用；需要时到那个页面导出后导入。</div>
+            <button
+              type="button"
+              className="text-cyan-300 hover:text-cyan-200"
+              onClick={() => void onClearLocalDrafts().then(onResult)}
+            >
+              清除本机草稿
+            </button>
+          </div>
+        )}
+
         {libraryUndo && (
           <div className="flex items-center gap-2 rounded border border-amber-900/60 bg-amber-950/30 px-2 py-1 text-[10.5px] text-amber-200">
             <span className="truncate">库操作：{libraryUndo.label}</span>
@@ -178,7 +202,12 @@ export function ProjectsPanel({
 
         <div className="border-t border-slate-800 pt-2">
           <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-slate-600">存储位置</div>
-          <StorageLocationLine storage={storage} />
+          <LibraryLocationLine location={location} />
+        </div>
+
+        <div className="border-t border-slate-800 pt-2">
+          <div className="mb-1 text-[10px] uppercase tracking-[0.14em] text-slate-600">历史版本</div>
+          <CleanupControls onPreview={onPreviewCleanup} onCleanup={onCleanup} onResult={onResult} />
         </div>
 
         <div className="border-t border-slate-800 pt-2">
@@ -187,8 +216,8 @@ export function ProjectsPanel({
             entries={recoveries}
             onPreview={onPreviewRecovery}
             onRestore={onRestoreRecovery}
+            onDelete={onDeleteRecovery}
             onResult={onResult}
-            compact
           />
         </div>
       </div>

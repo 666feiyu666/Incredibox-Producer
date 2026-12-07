@@ -8,7 +8,9 @@ import {
   listUnreferencedRevisions,
   libraryPaths,
   openLibrary,
+  readManifestRaw,
   readRecoveryEntry,
+  rebuildLibrary,
   revisionFile,
   type CommitRequest,
   type LibrarySession,
@@ -73,7 +75,7 @@ describe('初始化与读取', () => {
     expect(snapshot.issues).toEqual([]);
 
     const paths = libraryPaths(dir);
-    for (const path of [paths.manifest, paths.projects, paths.recoveryAuto, paths.recoveryCheckpoints, paths.imports, paths.tmp]) {
+    for (const path of [paths.manifest, paths.projects, paths.recoveryAuto, paths.recoveryCheckpoints, paths.tmp]) {
       expect(existsSync(path)).toBe(true);
     }
     session.close();
@@ -469,5 +471,69 @@ describe('中断恢复与清理', () => {
     const cleaned = cleanupUnreferenced(libraryPaths(dir));
     expect(cleaned.ok).toBe(false);
     expect(cleaned.deleted).toBe(0);
+  });
+});
+
+describe('清单原文、恢复记录删除与受控重建', () => {
+  it('清单损坏时仍能取到原文', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    session.close();
+
+    const broken = '{ "formatVersion": 1, ';
+    writeFileSync(libraryPaths(dir).manifest, broken);
+    const raw = readManifestRaw(libraryPaths(dir));
+    expect(raw.ok).toBe(true);
+    if (raw.ok) expect(raw.raw).toBe(broken);
+  });
+
+  it('受控重建：先备份原清单，再生成可打开的空库，旧作品文件保留', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    session.close();
+
+    writeFileSync(libraryPaths(dir).manifest, '{ broken');
+    const result = rebuildLibrary({ dir, now });
+    expect(result.ok).toBe(true);
+    expect(result.libraryId).toBeTruthy();
+    expect(result.backup).toBeTruthy();
+    if (!result.backup) return;
+    expect(readFileSync(result.backup, 'utf8')).toBe('{ broken');
+
+    const reopened = open(dir);
+    const snapshot = reopened.read();
+    expect(snapshot.projects).toHaveLength(1);
+    expect(snapshot.manifest.revision).toBe(1);
+    expect(snapshot.manifest.libraryId).toBe(result.libraryId!);
+    // 旧作品版本没有被删除，仍可单独导出
+    expect(existsSync(revisionFile(dir, projectId, 1))).toBe(true);
+    reopened.close();
+  });
+
+  it('另一个会话持有写锁时拒绝重建', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const result = rebuildLibrary({ dir, now });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('占用');
+    session.close();
+  });
+
+  it('删除恢复记录后不能再读取，其他文件不受影响', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    const deleted = commitAsIs(session, { projects: [], currentProjectId: null, checkpoint: 'before-delete' });
+    expect(deleted.ok).toBe(true);
+
+    const checkpoint = session.recoveries().find((entry) => entry.kind === 'checkpoint')!;
+    const removed = session.deleteRecovery(checkpoint.id);
+    expect(removed.ok).toBe(true);
+    expect(session.readRecovery(checkpoint.id).ok).toBe(false);
+    expect(session.recoveries().some((entry) => entry.id === checkpoint.id)).toBe(false);
+    // 被恢复点引用的作品版本仍在磁盘上
+    expect(existsSync(revisionFile(dir, projectId, 1))).toBe(true);
+    session.close();
   });
 });
