@@ -11,7 +11,7 @@ import {
 } from '@ic/shared';
 
 /** 换装静音窗口：本圈结尾 [TAIL_START, 1000) 静音 */
-const TAIL_START = 880;
+const TAIL_START = 875; // 默认提前一轮的 1/8 开始换装
 
 const PREFIX_TO_GROUP = { B: 'beats', E: 'effects', M: 'melodies', V: 'voices' };
 

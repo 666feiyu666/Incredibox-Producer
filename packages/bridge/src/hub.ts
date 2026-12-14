@@ -99,7 +99,10 @@ export class Hub {
   setCdpConnected(connected: boolean): void {
     const changed = this.state.cdpConnected !== connected;
     this.state.cdpConnected = connected;
-    if (!connected) this.state.guest = null;
+    if (!connected) {
+      this.state.guest = null;
+      this.state.lastTick = null;
+    }
     if (changed) this.broadcastStatus();
   }
 
@@ -149,6 +152,7 @@ export class Hub {
         break;
       case 'issues':
         this.broadcast({ type: 'issues', scope: msg.scope, ...(msg.runId ? { runId: msg.runId } : {}), issues: msg.issues });
+        if (!msg.issues.length) break;
         this.log(
           msg.issues.some((i: ValidationIssue) => i.severity === 'error') ? 'error' : 'warn',
           'guest',

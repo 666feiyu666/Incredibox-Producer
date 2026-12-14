@@ -13,6 +13,7 @@ import {
   duplicateClip,
   durationMismatch,
   expandClipRepeats,
+  gameVersionPreset,
   moveClipById,
   planExecution,
   removeClip,
@@ -29,6 +30,7 @@ import {
   type CycleComposition,
   type CycleRange,
   type CycleSlotMode,
+  type GuestInfo,
   type SoloRange,
   type RuntimeOptions,
   type ValidationIssue,
@@ -53,6 +55,17 @@ let runSeq = 0;
 function nextRunId(): string {
   runSeq += 1;
   return `run${Date.now().toString(36)}${runSeq.toString(36)}`;
+}
+
+/** 版本切换后旧音源仍可能留在时钟中。手动覆盖值不能作为实测值写回作品。 */
+function gameDuration(guest: GuestInfo | null): number | null {
+  if (!guest) return null;
+  const metadata = guest.gameLoopSec && guest.gameLoopSec > 0 ? guest.gameLoopSec : null;
+  const measured = guest.clockSource === 'hook' || guest.clockSource === 'game';
+  if (measured && guest.loopDuration > 0 && !durationMismatch(metadata, guest.loopDuration)) {
+    return guest.loopDuration;
+  }
+  return metadata;
 }
 
 function IssueList({ issues, project }: { issues: ValidationIssue[]; project: CycleComposition }) {
@@ -117,7 +130,25 @@ export function CycleWorkspace({
   const playingSnapshot = useRef<string | null>(null);
 
   const durationSec = project.timing.confirmed ? project.timing.referenceDurationSec : null;
-  const measuredSec = bridge.guest?.loopDuration && bridge.guest.loopDuration > 0 ? bridge.guest.loopDuration : null;
+  const guest = bridge.guest;
+  const game = guest?.gameVersion ? gameVersionPreset(guest.gameVersion) : undefined;
+  const preset = VERSION_PRESETS.find((item) => item.id === project.versionId);
+  const real = guest?.adapterKind === 'dom';
+  const targetVersion = Number(preset?.id.match(/^V(\d+)_/)?.[1]);
+  const version = bridge.version;
+  const switching = version?.phase === 'selecting' || version?.phase === 'opening' || version?.phase === 'loading';
+  const showSwitch = real && preset && targetVersion > 0 && game?.id !== preset.id;
+  const measuredSec = real && (!guest.gameReady || game?.id !== project.versionId) ? null : gameDuration(guest);
+  const mismatched = durationMismatch(durationSec, measuredSec);
+  const createProject = () => store.createProject(game?.id);
+
+  useEffect(() => {
+    if (version?.phase === 'error') {
+      setBanner({ tone: 'rose', text: `切换到 V${version.versionIndex + 1} 失败，${version.message ?? '请检查游戏窗口'}` });
+    } else if (version?.phase === 'ready') {
+      setBanner({ tone: 'cyan', text: `游戏已切到 V${version.versionIndex + 1}` });
+    }
+  }, [version]);
 
   const selectedClip = useMemo(() => {
     const byId = project.clips.find((clip) => clip.id === selectedClipId);
@@ -131,35 +162,53 @@ export function CycleWorkspace({
   }, [project, selectedClipId]);
 
   useEffect(() => {
-    if (durationInput === '' && project.timing.referenceDurationSec !== null) {
-      setDurationInput(project.timing.referenceDurationSec.toFixed(2));
-    }
-  }, [project.timing.referenceDurationSec, durationInput]);
+    setDurationInput(project.timing.referenceDurationSec?.toString() ?? '');
+  }, [store.currentProjectId, project.versionId, project.timing.referenceDurationSec]);
 
-  const validation = useMemo(() => compileComposition(project).issues, [project]);
+  const plan = useMemo(() => compileComposition(project), [project]);
+  const validation = plan.issues;
   const capabilities = bridge.guest?.adapterKind === 'sim' ? SIM_CAPABILITIES : DEFAULT_DEVICE_CAPABILITIES;
 
-  const arrangeExecution = useMemo(
-    () => planExecution(compileComposition(project), capabilities, { mode: 'arrange' }),
-    [project, capabilities],
-  );
+  const { arrangeExecution, issues } = useMemo(() => {
+    const common = { equipLeadBeats: options.equipLeadBeats };
+    const startCycle = plan.cycles.findIndex((cycle) => cycle.occurrence.clipId === selectedClip?.id);
+    const arrangeExecution = planExecution(plan, capabilities, { ...common, startCycle: Math.max(0, startCycle) });
+    const single = compileComposition(project, { clipId: selectedClip?.id, maxCycles: 1 });
+    return {
+      arrangeExecution,
+      issues: {
+        arrange: blockingIssues(arrangeExecution.issues)[0]?.message,
+        once: blockingIssues(planExecution(single, capabilities, common).issues)[0]?.message,
+        loop: blockingIssues(planExecution(single, capabilities, { ...common, loop: true }).issues)[0]?.message,
+      },
+    };
+  }, [plan, project, selectedClip, capabilities, options.equipLeadBeats]);
 
   const tick = bridge.tick;
-  const playing = tick?.playing ?? false;
+  const waiting = tick?.mode === 'validating' || tick?.mode === 'preparing' || tick?.mode === 'waitingBoundary';
+  const active = waiting || tick?.mode === 'playing';
   const cursor = tick?.cursor ?? null;
+  const lastFailure = tick?.mode === 'error' ? blockingIssues(bridge.issues)[0]?.message : null;
 
-  const blockers = useMemo(() => {
-    const list: string[] = [];
-    if (!bridge.guest) list.push('游戏未连接：连接后才能试听/演奏（编辑与保存不受影响）');
-    if (project.clips.length === 0) list.push('空作品：至少需要一张卡片');
-    if (!project.timing.confirmed) list.push('循环时长未确认：先在顶部采用校准值');
-    const blocking = blockingIssues(arrangeExecution.issues);
-    if (blocking.length > 0) list.push(`存在 ${blocking.length} 个阻塞级问题（见右侧「检视」）`);
-    return list;
-  }, [bridge.guest, project.clips.length, project.timing.confirmed, arrangeExecution.issues]);
+  const problem = useMemo(() => {
+    if (!preset) return `作品版本 ${project.versionId} 无法识别，请重新选择游戏版本`;
+    if (!guest) return '游戏未连接，连接后才能试听或演奏';
+    if (real) {
+      if (!guest.gameReady || !game) return '请打开游戏的混音舞台，保持窗口可见并关闭遮罩';
+      if (game.id !== preset.id) return `当前游戏为 ${game.label}，作品为 ${preset.label}，请统一版本`;
+      if (guest.clockSource === 'override') return '请在校准面板将循环时长覆盖设为 0';
+      if (mismatched) return `游戏循环为 ${measuredSec?.toFixed(3)}s，与作品时长不符，请重新采用`;
+    }
+    if (!selectedClip) return '请先添加片段';
+    if (!project.timing.confirmed) return '请先在顶部采用循环时长';
+    return null;
+  }, [guest, real, game, preset, mismatched, measuredSec, project, selectedClip]);
+  const storyBlocked = store.isEmpty || !store.canEdit;
+  const playDisabled = storyBlocked || active || switching || tick?.mode === 'stopping' || !!problem;
 
   const sendPlay = useCallback(
     (mode: CompositionPlayMode) => {
+      if (playDisabled || issues[mode]) return;
       const snapshot = cloneComposition(store.project);
       const runId = nextRunId();
       playingSnapshot.current = JSON.stringify(snapshot);
@@ -172,7 +221,7 @@ export function CycleWorkspace({
         options,
       });
     },
-    [bridge, options, selectedClip, store.project],
+    [playDisabled, issues, bridge, options, selectedClip, store.project],
   );
 
   const stop = useCallback(() => {
@@ -231,9 +280,9 @@ export function CycleWorkspace({
   );
 
   const dirtyWhilePlaying = useMemo(() => {
-    if (!playing || playingSnapshot.current === null) return false;
+    if (!active || playingSnapshot.current === null) return false;
     return playingSnapshot.current !== JSON.stringify(project);
-  }, [playing, project]);
+  }, [active, project]);
 
   // ---- 键盘 ----
   useEffect(() => {
@@ -254,17 +303,17 @@ export function CycleWorkspace({
       }
       if (event.code === 'Space') {
         event.preventDefault();
-        if (playing) stop();
+        if (event.repeat) return;
+        if (active) stop();
         else if (selectedClip) sendPlay('arrange');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [playing, selectedClip, sendPlay, stop, store]);
+  }, [active, selectedClip, sendPlay, stop, store]);
 
   const totalCycles = totalCycleCount(project);
   const totalSec = compositionDurationSec(project);
-  const storyBlocked = store.isEmpty || !store.canEdit;
 
   const report = useCallback((result: { ok: boolean; message: string }) => {
     setBanner({ tone: result.ok ? 'cyan' : 'rose', text: result.message });
@@ -298,7 +347,7 @@ export function CycleWorkspace({
             ))}
             {store.currentProjectId === null && <option value="">（空）</option>}
           </Select>
-          <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" title="新建项目" onClick={store.createProject}>
+          <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" title="新建项目" onClick={createProject}>
             ＋
           </Button>
           <Button
@@ -327,8 +376,13 @@ export function CycleWorkspace({
         />
         <Select
           value={project.versionId}
-          onChange={(event) => store.update((p) => setVersionId(p, event.target.value), '游戏版本')}
+          title="作品版本"
+          onChange={(event) => {
+            const versionId = event.target.value;
+            store.update((p) => setVersionId(p, versionId), '游戏版本');
+          }}
         >
+          {!preset && <option value={project.versionId} disabled>{project.versionId}（请重新选择）</option>}
           {VERSION_PRESETS.map((preset) => (
             <option key={preset.id} value={preset.id}>
               {preset.label}
@@ -348,9 +402,9 @@ export function CycleWorkspace({
             className="w-16 px-1 py-0.5 text-[10.5px]"
             value={durationInput}
             min={0.1}
-            step={0.01}
+            step="any"
             onChange={(event) => setDurationInput(event.target.value)}
-            title="实测的循环时长（秒）"
+            title="手动输入循环时长（秒）"
           />
           <Button
             variant="ghost"
@@ -361,31 +415,30 @@ export function CycleWorkspace({
                 setBanner({ tone: 'rose', text: '循环时长必须是正数（秒）' });
                 return;
               }
-              store.adoptDuration(value, measuredSec !== null && Math.abs(measuredSec - value) < 1e-6 ? 'measured' : 'manual');
+              store.adoptDuration(value, 'manual');
               setBanner({ tone: 'cyan', text: `已采用循环时长 ${value.toFixed(2)}s：区间相对位置保持不变` });
             }}
           >
             采用
           </Button>
-          {measuredSec !== null && durationMismatch(project.timing.referenceDurationSec, measuredSec) && (
+          {!storyBlocked && measuredSec !== null && (durationSec === null || mismatched) && (
             <Button
               variant="active"
               className="px-1.5 py-0.5 text-[10px]"
-              title="实测值与作品参考值相差超过容差"
+              title="采用当前游戏的循环时长"
               onClick={() => {
                 store.adoptDuration(measuredSec, 'measured');
-                setDurationInput(measuredSec.toFixed(2));
-                setBanner({ tone: 'amber', text: `已改用实测 ${measuredSec.toFixed(2)}s（播放前需重新校准）` });
+                setBanner({ tone: 'cyan', text: `已采用游戏循环时长 ${measuredSec.toFixed(3)}s` });
               }}
             >
-              改用实测 {measuredSec.toFixed(2)}s
+              采用游戏时长 {measuredSec.toFixed(3)}s
             </Button>
           )}
         </div>
 
         <div className="ml-auto flex items-center gap-2 text-[10.5px] text-slate-400">
           <Badge tone={saveStateTone(store.saveState)}>{saveStateLabel(store.saveState)}</Badge>
-          <Badge tone={bridge.guest ? 'cyan' : 'rose'}>{bridge.guest ? `游戏 ${bridge.guest.adapterKind}` : '未连接'}</Badge>
+          <Badge tone={guest ? 'cyan' : 'rose'}>{guest ? `游戏 ${game?.label ?? guest.adapterKind}` : '未连接'}</Badge>
           <Badge tone={project.timing.confirmed ? 'slate' : 'amber'}>
             {totalCycles} 轮{totalSec !== null ? ` · ${totalSec.toFixed(1)}s` : ''}
           </Badge>
@@ -474,36 +527,59 @@ export function CycleWorkspace({
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/50 px-3 py-2">
         <Button
           variant="primary"
-          disabled={blockers.length > 0}
+          disabled={playDisabled || !!issues.once}
           onClick={() => sendPlay('once')}
-          title={blockers[0] ?? '从循环起点试听一次（先静默推演前面的卡片，让「沿用」拿到正确基准）'}
+          title={problem ?? issues.once ?? '从循环起点试听一次（先静默推演前面的卡片，让「沿用」拿到正确基准）'}
         >
           ▶ 试听一次
         </Button>
         <Button
-          disabled={blockers.length > 0}
+          disabled={playDisabled || !!issues.loop}
           onClick={() => sendPlay('loop')}
-          title={blockers[0] ?? '无限重复本片段的一个循环（同样会先推演前面的卡片）'}
+          title={problem ?? issues.loop ?? '无限重复本片段的一个循环（同样会先推演前面的卡片）'}
         >
           ↻ 循环试听
         </Button>
         <Button
-          disabled={blockers.length > 0}
+          disabled={playDisabled || !!issues.arrange}
           onClick={() => sendPlay('arrange')}
-          title={blockers[0] ?? '从选中片段开始，播放到作品结尾'}
+          title={problem ?? issues.arrange ?? '从选中片段开始，播放到作品结尾'}
         >
           ⏵ 从此片段播放
         </Button>
-        <Button variant={playing ? 'danger' : 'default'} disabled={!playing} onClick={stop}>
+        <Button variant={active ? 'danger' : 'default'} disabled={!active} onClick={stop}>
           ⏹ 停止
         </Button>
         <span className="mx-0.5 h-5 w-px bg-slate-800" />
-        <Button onClick={() => bridge.send({ type: 'stage:clear' })} disabled={!bridge.guest} title="清空游戏舞台（会暂时失去循环时钟）">
+        <Button onClick={() => bridge.send({ type: 'stage:clear' })} disabled={!bridge.guest || switching} title="清空游戏舞台（会暂时失去循环时钟）">
           ⌫ 清空舞台
         </Button>
+        {showSwitch && (
+          <div className="flex items-center gap-2">
+            <span id="switch-warning" className="text-[11px] text-amber-300">切换版本会清空当前游戏舞台</span>
+            <Button
+              aria-describedby="switch-warning"
+              disabled={active || switching || tick?.mode === 'stopping'}
+              onClick={() => {
+                setBanner(null);
+                if (!bridge.send({ type: 'version:select', versionId: preset.id, versionIndex: targetVersion - 1 })) {
+                  setBanner({ tone: 'rose', text: 'Bridge 未连接，切换请求未发送' });
+                }
+              }}
+            >
+              切到 {preset.label}
+            </Button>
+          </div>
+        )}
 
         <div className="ml-auto flex flex-wrap items-center gap-2 text-[10.5px] text-slate-400">
-          {(tick?.mode === 'validating' || tick?.mode === 'preparing' || tick?.mode === 'waitingBoundary') && (
+          {switching && (
+            <span role="status" className="text-amber-300">
+              {version.phase === 'selecting' ? '正在选择版本' : version.phase === 'opening' ? '正在打开封面' : '正在加载舞台'}
+              {' · '}V{version.versionIndex + 1}
+            </span>
+          )}
+          {waiting && (
             <Badge tone="amber">
               {tick?.mode === 'validating' ? '校验中' : tick?.mode === 'preparing' ? '准备角色' : '等待循环开始'}
             </Badge>
@@ -520,9 +596,9 @@ export function CycleWorkspace({
           )}
           {tick && <span>循环内 {Math.round((tick.progress ?? 0) * 100)}%</span>}
           {dirtyWhilePlaying && <Badge tone="amber">修改将在下次播放生效</Badge>}
-          {blockers.length > 0 && (
-            <span className="max-w-[420px] truncate text-rose-300" title={blockers.join('\n')}>
-              不可播放：{blockers[0]}
+          {!active && !switching && (problem || lastFailure || issues.arrange) && (
+            <span className="max-w-[420px] truncate text-rose-300" title={problem ?? lastFailure ?? issues.arrange}>
+              {problem ?? (lastFailure ? `上次播放失败 · ${lastFailure}` : `从此片段播放受阻 · ${issues.arrange}`)}
             </span>
           )}
         </div>
@@ -552,7 +628,7 @@ export function CycleWorkspace({
           <section className="flex min-w-0 flex-1 flex-col">
             <EmptyLibraryPanel
               location={store.location}
-              onCreate={store.createProject}
+              onCreate={createProject}
               onImportComposition={() => void store.importFromFile().then(report)}
               onImportLibrary={() =>
                 void store.importLibraryFromFile().then((outcome) =>
@@ -636,7 +712,7 @@ export function CycleWorkspace({
             </span>
             <span>指令 {tick?.firedCues ?? 0} 条</span>
             <span className={cx((tick?.lateCues ?? 0) > 0 && 'text-amber-400')}>迟到 {tick?.lateCues ?? 0}</span>
-            <span>游戏发声 {tick?.gamePlaying ? '是' : '否'}</span>
+            <span>循环时钟 {guest?.hasLoopClock ? '已捕获' : '未捕获'}</span>
             <span>时钟 {bridge.guest?.clockSource ?? '—'}</span>
             <span className="ml-auto">空格：播放/停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</span>
             {store.lastLabel && <span className="text-slate-600">最近操作：{store.lastLabel}</span>}
@@ -649,7 +725,7 @@ export function CycleWorkspace({
             <ProjectsPanel
               projects={store.projects}
               currentProjectId={store.currentProjectId}
-              onCreate={store.createProject}
+              onCreate={createProject}
               onOpen={store.openProject}
               onDelete={store.deleteProject}
               onDuplicate={store.duplicateProject}
@@ -678,7 +754,7 @@ export function CycleWorkspace({
           {tab === 'inspect' && (
             <div className="flex min-h-0 flex-1 flex-col gap-2">
               <Panel title="问题" bodyClassName="overflow-auto">
-                <IssueList issues={validation} project={project} />
+                <IssueList issues={arrangeExecution.issues} project={project} />
               </Panel>
               <Panel title="转场检查" bodyClassName="overflow-auto p-2 text-[10.5px] text-slate-400">
                 {arrangeExecution.transitions.filter((t) => t.kind !== 'same').length === 0 ? (

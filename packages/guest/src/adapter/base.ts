@@ -48,7 +48,7 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
     this.logSink?.(level, message);
   }
 
-  /** 有 Bridge 通道就走真实输入；没有（纯控制台注入）退回合成事件 */
+  /** 真实手势统一交给 Bridge。 */
   protected emitInput(ops: InputOp[]): boolean {
     if (!this.inputSink) return false;
     try {
@@ -66,7 +66,7 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
     this.clock.setOverride(config.loopOverrideSec);
   }
 
-  abstract equipIcon(slotIndex: number, iconId: number): void;
+  abstract equipIcon(slotIndex: number, iconId: number, delayMs?: number): void;
   abstract clearSlot(slotIndex: number): void;
   abstract setMute(slotIndex: number, muted: boolean): void;
   abstract setSolo(slotIndex: number, solo: boolean): void;
@@ -120,6 +120,16 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
 
   setAutoBonus(enabled: boolean): void {
     this.config.autoBonus = enabled;
+  }
+
+  readGame(): { stage: StageSnapshot; version: number; loopSec: number; ready: boolean; playing: boolean; controlsReady: boolean } | null {
+    return null;
+  }
+
+  resyncStage(): void {
+    const observed = this.observeStage();
+    if (observed) this.tracked = observed;
+    this.lastError = null;
   }
 
   getTrackedStage(): StageSnapshot {
@@ -199,7 +209,7 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
     out.push(`AudioContext 实例数：${ctx}`);
     const candidates = this.safeCandidates();
     if (candidates.length === 0) {
-      out.push('未捕获到 loop=true 的 AudioBufferSourceNode：游戏可能使用 <audio> 元素或尚未开始播放。');
+      out.push('尚未观测到匹配的音频循环。');
     } else {
       const top = candidates[0]!;
       out.push(`主循环候选：${top.duration}s（${candidates.length} 个活跃循环 source）`);

@@ -37,6 +37,9 @@ export class Agent {
   private statusTimer: number | null = null;
   /** 输入批次序号（回执配对用） */
   private inputBatchId = 0;
+  private pending = new Map<number, string>();
+  private afterDrain: (() => void) | null = null;
+  private lastInputAt = 0;
   private readonly bundleHash: string;
   private readonly agentVersion: string;
 
@@ -52,11 +55,7 @@ export class Agent {
     this.adapter.setLogSink((level, message) => this.log(level, message));
     this.link = new Link((msg) => this.handle(msg), config.wsUrl);
     // 手势执行下沉到 Bridge：真机只认真实 CDP 输入，Guest 只负责算坐标和时机
-    this.adapter.setInputSink((ops) => {
-      this.inputBatchId += 1;
-      const runId = this.composition.currentRunId ?? 'manual';
-      this.send({ type: 'input:exec', runId, batchId: this.inputBatchId, ops });
-    });
+    this.connectInputs();
     this.transport = new Transport(this.adapter, () => this.options, this.buildCallbacks());
     this.composition = this.buildCompositionRunner();
 
@@ -67,8 +66,21 @@ export class Agent {
     }, 700);
   }
 
+  private connectInputs(): void {
+    this.adapter.setInputSink(ops => {
+      const runId = this.composition.currentRunId ?? 'manual';
+      const batchId = ++this.inputBatchId;
+      this.pending.set(batchId, runId);
+      this.lastInputAt = performance.now();
+      this.send({ type: 'input:exec', runId, batchId, ops });
+    });
+  }
+
   private buildCallbacks(): TransportCallbacks {
     return {
+      pendingInputs: () => this.pending.size > 0,
+      lastInputAt: () => this.lastInputAt,
+      onFailure: message => this.composition.fail(message),
       onCue: (cue, firedAt, lateMs) => {
         this.send({
           type: 'cue',
@@ -102,13 +114,22 @@ export class Agent {
       transport: this.transport,
       getOptions: () => this.options,
       log: (level, message) => this.log(level, message),
+      cancelInputs: (runId, cleanup) => {
+        this.send({ type: 'input:cancel', runId });
+        if (this.pending.size) this.afterDrain = cleanup;
+        else cleanup();
+      },
       emitIssues: (runId, issues) =>
         this.send({ type: 'issues', scope: 'composition', runId, issues }),
     });
   }
 
   getInfo(): GuestInfo {
+    const game = this.adapter.readGame();
     return {
+      ...(this.adapter.kind === 'dom' ? {
+        gameVersion: game?.version, gameLoopSec: game?.loopSec, gameReady: game?.ready ?? false,
+      } : {}),
       online: true,
       adapterKind: this.adapter.kind,
       clockSource: this.adapter.clockSource,
@@ -120,7 +141,7 @@ export class Agent {
       injectedAt: this.injectedAt,
       bundleHash: this.bundleHash,
       agentVersion: this.agentVersion,
-      lastError: null,
+      lastError: this.adapter.lastErrorMessage,
     };
   }
 
@@ -165,6 +186,19 @@ export class Agent {
     if (this.disposed) return;
     if (!cmd || typeof cmd !== 'object' || typeof (cmd as { type?: unknown }).type !== 'string') return;
     this.ensureBestAdapter();
+    if (cmd.type === 'composition:play' ||
+        cmd.type === 'transport:play' || cmd.type === 'stage:sync') {
+      this.composition.stop(true);
+      if (this.pending.size) {
+        const message = '上一批手势仍在收尾，请稍后重试';
+        if (cmd.type === 'composition:play') {
+          this.send({ type: 'issues', scope: 'composition', runId: cmd.runId,
+            issues: [{ severity: 'error', code: 'input-pending', message }] });
+        }
+        this.log('warn', message);
+        return;
+      }
+    }
     switch (cmd.type) {
       case 'project:sync':
         this.project = cmd.project;
@@ -176,7 +210,8 @@ export class Agent {
         this.transport.start(cmd.project, cmd.startBar, 'play');
         break;
       case 'transport:stop':
-        this.transport.stop();
+        if (this.composition.currentRunId) this.composition.stop();
+        else this.transport.stop();
         this.log('info', '播放已停止');
         break;
       case 'stage:sync':
@@ -184,18 +219,39 @@ export class Agent {
         this.transport.syncStage(cmd.project, cmd.bar);
         break;
       case 'stage:clear':
+        this.composition.stop(true);
+        this.transport.stop();
+        if (this.pending.size) {
+          // 清空取代原来的停止静音，等进行中的鼠标手势释放后再读取角色。
+          this.afterDrain = () => this.handle({ type: 'stage:clear' });
+          return;
+        }
+        if (this.adapter.kind === 'dom' && !this.adapter.readGame()?.ready) {
+          this.log('warn', '游戏舞台不可操作，未执行清空');
+          return;
+        }
+        this.adapter.resyncStage();
         for (let slot = 0; slot < SLOT_COUNT; slot += 1) {
-          this.adapter.setMute(slot, true);
           this.adapter.clearSlot(slot);
         }
-        this.transport.stop();
-        this.log('info', '舞台已清空');
+        this.log('info', '已请求清空舞台');
         this.send({ type: 'tick', state: this.transport.getState() });
         break;
       case 'options:set':
         this.applyOptions(cmd.options);
         break;
       case 'adapter:command':
+        if (this.composition.currentRunId || this.afterDrain) {
+          this.log('warn', '请先停止演奏，再手动控制舞台');
+          return;
+        }
+        if (!this.pending.size) {
+          if (this.adapter.kind === 'dom' && !this.adapter.readGame()?.ready) {
+            this.log('warn', '舞台尚未就绪，请保持游戏可见并等待撤场结束');
+            return;
+          }
+          this.adapter.resyncStage();
+        }
         this.runAdapterCommand(cmd.command);
         break;
       case 'composition:play':
@@ -208,6 +264,7 @@ export class Agent {
         });
         break;
       case 'composition:stop':
+        if (cmd.runId !== undefined && cmd.runId !== this.composition.currentRunId) break;
         this.composition.stop();
         this.send({ type: 'tick', state: this.transport.getState() });
         break;
@@ -223,8 +280,20 @@ export class Agent {
   }
 
   private onInputResult(result: InputResult): void {
-    const detail = `输入批次 #${result.batchId} ${result.status}（排队 ${result.queuedMs}ms / 执行 ${result.execMs}ms）`;
-    this.log(result.status === 'failed' ? 'warn' : 'info', detail);
+    if (this.pending.get(result.batchId) !== result.runId) return;
+    this.pending.delete(result.batchId);
+    this.lastInputAt = performance.now();
+    if (result.status === 'failed') {
+      const error = `输入批次 #${result.batchId} 失败，${result.error ?? '未知错误'}`;
+      if (result.runId === this.composition.currentRunId) this.composition.fail(error);
+      else if (result.runId === 'manual') this.log('error', error);
+    }
+    if (!this.pending.size) {
+      const cleanup = this.afterDrain;
+      this.afterDrain = null;
+      cleanup?.();
+      this.send({ type: 'tick', state: this.transport.getState() });
+    }
   }
 
   private runAdapterCommand(command: { kind: string; slotIndex?: number; iconId?: number; on?: boolean }): void {
@@ -277,10 +346,9 @@ export class Agent {
     this.send({ type: 'tick', state: this.transport.getState() });
   }
 
-  /** 切换适配层：重建 adapter / transport，必要时续播 */
+  /** 切换适配层时停止旧运行。 */
   private rebuildAdapter(): void {
-    const wasPlaying = this.transport.isRunning;
-    const bar = this.transport.currentBar;
+    this.composition.stop(true);
     this.transport.dispose();
     this.adapter.dispose();
     this.adapter = createAdapter(this.options.adapterMode, {
@@ -288,15 +356,10 @@ export class Agent {
       domProfile: this.options.domProfile,
       autoBonus: this.options.autoBonus,
     });
-    this.adapter.setInputSink((ops) => {
-      this.inputBatchId += 1;
-      const runId = this.composition.currentRunId ?? 'manual';
-      this.send({ type: 'input:exec', runId, batchId: this.inputBatchId, ops });
-    });
+    this.connectInputs();
     this.adapter.setLogSink((level, message) => this.log(level, message));
     this.transport = new Transport(this.adapter, () => this.options, this.buildCallbacks());
     this.composition = this.buildCompositionRunner();
-    if (wasPlaying && this.project) this.transport.start(this.project, bar, 'play');
     this.send({ type: 'hello', info: this.getInfo() });
   }
 
@@ -311,6 +374,7 @@ export class Agent {
 
   dispose(): void {
     if (this.disposed) return;
+    this.composition.stop(true);
     this.disposed = true;
     if (this.statusTimer !== null) window.clearInterval(this.statusTimer);
     this.statusTimer = null;

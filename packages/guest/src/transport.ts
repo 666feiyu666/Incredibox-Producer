@@ -1,9 +1,13 @@
 import {
   barDurationSec,
+  STEAM_EXIT_MS,
   clamp,
   compileProject,
+  gameVersionPreset,
+  durationMismatch,
   computeStageStateAtBar,
   type CompiledCue,
+  type CyclePlan,
   type CompiledProject,
   type CompositionProject,
   type PlaybackCursor,
@@ -28,9 +32,14 @@ const BONUS_HOLD_MAX_SEC = 60;
 export interface TransportStartOptions {
   /** 循环试听：到末轮边界后回到第 1 轮，重新派发同一轮的边界指令 */
   loop?: boolean;
+  cycles?: CyclePlan[];
+  prepareAt?: Map<number, number>;
 }
 
 export interface TransportCallbacks {
+  pendingInputs?(): boolean;
+  lastInputAt?(): number;
+  onFailure?(message: string): void;
   onCue(cue: CompiledCue, firedAt: number, lateMs: number): void;
   onBarStart(bar: number, mode: TransportMode): void;
   onState(state: PlaybackState): void;
@@ -45,21 +54,7 @@ interface CueGroup {
   scheduled: boolean;
 }
 
-/**
- * 游戏内前瞻调度器（Lookahead Scheduler）。
- *
- * 时钟模型（game-control.md「时钟与设备规划」）：
- *  - 小节进度直接来自游戏的 AudioContext 循环（hook 抓到的 loop source），
- *    因此整首歌永远钉在游戏自己的循环网格上，不会累积漂移。
- *  - 每次 tick（默认 15ms）只做两件事：把「未来 lookaheadMs 内要执行」的指令
- *    用 setTimeout 精确预约到目标时刻；以及检测循环边界推进小节。
- *  - EQUIP 的提前量在 shared/compileProject 里已经算好（fireBar = 目标小节 - 1），
- *    调度器只负责在该小节的 (1 - leadBeats/beatsPerBar) 位置派发。
- *  - 同一个小节内 fireFraction 相同的指令会被聚成一个 group，在同一个同步块里
- *    一次性下发，保证「同一拍多角色同时静音/解除」没有拉链式延迟。
- *  - 时钟短暂消失（游戏静音 / 无人登台）时用最后一次观测到的相位外推，
- *    保证小节网格不断裂；重新出现时再锚定回真实相位。
- */
+/** 跟随游戏音频循环。按设备计划提前装载，按循环边界推进播放头。 */
 export class Transport {
   private adapter: Adapter;
   private getOptions: () => RuntimeOptions;
@@ -77,6 +72,12 @@ export class Transport {
   private ticker: number | null = null;
 
   private snapshot: StageSnapshot = [];
+  private cycles?: CyclePlan[];
+  private prepareAt?: Map<number, number>;
+  private armWallTime = 0;
+  private coldSingle = false;
+  private checkedAt = 0;
+  private phaseSeenAt = 0;
   private barStartAudioTime = 0;
   private armStartedAt = 0;
   private advancedBoundary = Number.NEGATIVE_INFINITY;
@@ -98,7 +99,7 @@ export class Transport {
    * bonus 播放挂起：`BONUS` 被游戏接受后，后续轮次的换装/撤下必须停下等动画播完，
    * 否则动画刚起步就被这些输入打断（实测点击后 0.6s 就开始下一轮换装，动画直接没了）。
    */
-  private bonusHold: { clickedAt: number; bar: number; sawPlaying: boolean } | null = null;
+  private bonusHold: { clickedAt: number; bar: number; sawPlaying: boolean; readySince?: number } | null = null;
   /** setTimeout 相对 AudioContext 时钟的系统性迟到补偿（秒，指数滑动平均） */
   private timerBias = 0;
   private lastPublishAt = 0;
@@ -118,7 +119,7 @@ export class Transport {
   }
 
   get isRunning(): boolean {
-    return this.mode !== 'idle';
+    return this.mode !== 'idle' && this.mode !== 'error';
   }
 
   get compiledProject(): CompiledProject | null {
@@ -211,59 +212,84 @@ export class Transport {
     this.fireCount = 0;
     this.lateCount = 0;
     this.timerBias = 0;
-    this.snapshot = computeStageStateAtBar(project, this.bar);
+    this.cycles = options.cycles;
+    this.prepareAt = options.prepareAt;
+    this.snapshot = this.cycles?.[this.bar - 1]?.startStage ?? computeStageStateAtBar(project, this.bar);
+    this.armWallTime = performance.now();
+    this.phaseSeenAt = this.armWallTime;
+    this.checkedAt = 0;
+    this.hasKnownPhase = false;
+    this.knownDuration = 0;
+    const loaded = this.snapshot.filter(slot => slot.iconId !== null);
+    this.coldSingle = !!this.cycles && this.adapter.kind === 'dom' && loaded.length === 1 &&
+      !loaded[0]!.muted && !this.adapter.hasLoopClock &&
+      this.adapter.getTrackedStage().every(slot => slot.iconId === null);
     this.preheat(this.snapshot);
     this.mode = 'waitingBoundary';
     this.armStartedAt = this.adapter.getAudioTime();
     this.freeAnchor = this.armStartedAt;
     this.advancedBoundary = Number.NEGATIVE_INFINITY;
     this.lastLoopStart = null;
-    // 刻意不重置 knownDuration / hasKnownPhase：清空舞台会让游戏静音、循环 source 消失，
-    // 此时必须靠上一次观测到的相位继续外推小节网格，否则「自动出带」会在静音期卡住。
     this.syncPhase(this.armStartedAt);
     this.startTicker();
   }
 
-  /**
-   * 舞台预热：EQUIP 是队列机制，必须在目标小节之前派发。
-   * 需要换装的槽位先静音（避免旧音色残留到边界），再排队穿戴新音色；
-   * 到边界处再按快照解除静音 —— 这样换装无缝、听不到旧音色多响一下。
-   */
   private preheat(snapshot: StageSnapshot): void {
     const tracked = this.adapter.getTrackedStage();
-    const actions: string[] = [];
-    for (const target of snapshot) {
-      const current = tracked[target.slotIndex];
-      if (!current) continue;
-      if (target.iconId !== null && current.iconId !== target.iconId) {
-        this.adapter.setMute(target.slotIndex, true);
-        this.adapter.equipIcon(target.slotIndex, target.iconId);
-        actions.push(`S${target.slotIndex}←#${target.iconId}`);
-      } else if (target.iconId === null && current.iconId !== null) {
-        this.adapter.setMute(target.slotIndex, true);
-        actions.push(`S${target.slotIndex}←空`);
+    const steam = this.adapter.kind === 'dom' && this.cycles;
+    // 先释放旧槽，避免按槽位编号顺序拖拽时拿到仍被占用的图标。
+    let released = false;
+    for (const current of tracked) if (current.solo) this.adapter.setSolo(current.slotIndex, false);
+    for (const current of tracked) {
+      if (current.iconId === null) continue;
+      if (steam && current.iconId !== snapshot[current.slotIndex]?.iconId) {
+        this.adapter.clearSlot(current.slotIndex);
+        released = true;
+      } else {
+        this.adapter.setMute(current.slotIndex, true);
       }
     }
-    this.cb.log(
-      'info',
-      actions.length > 0 ? `舞台预热（等待循环头生效）：${actions.join(' ')}` : '舞台预热：无需换装',
-    );
+    for (const target of snapshot) {
+      if (target.iconId === null || tracked[target.slotIndex]?.iconId === target.iconId) continue;
+      this.adapter.equipIcon(target.slotIndex, target.iconId, released ? 1000 : 0);
+      released = false;
+
+    }
   }
 
-  private applySnapshot(): void {
-    const summary: string[] = [];
-    for (const target of this.snapshot) {
-      if (target.iconId === null) {
-        this.adapter.clearSlot(target.slotIndex);
-        this.adapter.setMute(target.slotIndex, false);
-        summary.push(`S${target.slotIndex}:空`);
-      } else {
-        this.adapter.setMute(target.slotIndex, target.muted);
-        summary.push(`S${target.slotIndex}:#${target.iconId}${target.muted ? 'M' : ''}`);
+  private applySnapshot(boundary = true): void {
+    if (this.adapter.kind === 'dom' && this.cycles) {
+      const solo = this.snapshot.find(s => s.solo);
+      const current = this.adapter.getTrackedStage().find(s => s.solo);
+      if (current && (!solo || solo.muted || solo.slotIndex !== current.slotIndex)) {
+        this.adapter.setSolo(current.slotIndex, false);
       }
-      this.adapter.setSolo(target.slotIndex, target.solo);
+      if (boundary) {
+        for (const s of this.snapshot) if (s.iconId === null) this.adapter.clearSlot(s.slotIndex);
+      }
+      if (solo && !solo.muted) {
+        this.adapter.setSolo(solo.slotIndex, true);
+      } else {
+        const tracked = this.adapter.getTrackedStage();
+        for (const s of this.snapshot) {
+          // 提前装载的新角色不能收到旧角色在尾段的静音变化。
+          if (s.iconId !== null && tracked[s.slotIndex]?.iconId === s.iconId) {
+            this.adapter.setMute(s.slotIndex, !!solo || s.muted);
+          }
+        }
+      }
+      return;
     }
-    this.cb.log('info', `循环边界应用快照：${summary.join(' ')}`);
+    for (const target of this.snapshot) {
+      if (!target.solo) this.adapter.setSolo(target.slotIndex, false);
+    }
+    for (const target of this.snapshot) {
+      if (target.iconId === null) this.adapter.clearSlot(target.slotIndex);
+      else this.adapter.setMute(target.slotIndex, target.muted);
+    }
+    for (const target of this.snapshot) {
+      if (target.solo) this.adapter.setSolo(target.slotIndex, true);
+    }
   }
 
   private startTicker(): void {
@@ -333,28 +359,90 @@ export class Transport {
     return Math.max(4, duration * 2.5);
   }
 
+  private checkGame(now: number, duration: number): boolean {
+    const game = this.adapter.readGame();
+    const pending = this.cb.pendingInputs?.();
+    const sinceInput = now - (this.cb.lastInputAt?.() ?? 0);
+    let error: string | null = this.adapter.lastErrorMessage;
+    if (!game || gameVersionPreset(game.version)?.id !== this.project?.versionId) {
+      error = '无法读取当前游戏舞台或版本已经切换';
+    } else if (document.hidden || (!game.ready && !pending && sinceInput > 650)) {
+      error = '游戏窗口被隐藏或舞台不可操作';
+    } else if (pending && sinceInput > 4000) {
+      error = '等待 Bridge 输入回执超时';
+    } else if (this.mode === 'waitingBoundary' && now - this.armWallTime > this.armTimeout(duration) * 1000) {
+      error = '未能在限定时间内确认舞台及音频循环起点';
+    } else if (this.mode === 'playing' && now - this.phaseSeenAt > duration * 1500 && game.stage.some(s => s.iconId !== null)) {
+      error = '游戏音频循环观测中断';
+    } else if (this.mode === 'playing' && !game.playing && !pending && sinceInput > 650 &&
+        this.adapter.getLoopProgress() < 0.5 && game.stage.some(s => s.iconId !== null)) {
+      error = '角色未在目标循环头就位';
+    } else if (!pending && sinceInput > 650) {
+      const expected = this.adapter.getTrackedStage();
+      const mismatch = game.stage.find(slot => {
+        const wanted = expected[slot.slotIndex];
+        return slot.iconId !== wanted?.iconId || (slot.iconId !== null &&
+          (slot.solo !== wanted.solo || slot.muted !== wanted.muted));
+      });
+      if (mismatch) error = `槽位 ${mismatch.slotIndex + 1} 的游戏状态与已提交操作不符`;
+    }
+    if (!error) return true;
+    this.cb.onFailure?.(error);
+    return false;
+  }
+
   private tick(): void {
-    if (this.mode === 'idle') return;
+    if (!this.isRunning) return;
     const t = this.adapter.getAudioTime();
+    const now = performance.now();
+    const steam = this.cycles && this.adapter.kind === 'dom';
+    if (steam && !this.hasKnownPhase && this.adapter.hasLoopClock) this.armStartedAt = t;
     this.syncPhase(t);
     const duration = this.loopDuration();
+    if (steam && !this.bonusHold) {
+      if (this.adapter.hasLoopClock && this.adapter.playing) this.phaseSeenAt = now;
+      if (durationMismatch(barDurationSec(this.project!), this.adapter.getLoopDuration())) {
+        this.cb.onFailure?.('游戏循环时长已变化，请重新校准');
+        return;
+      }
+      if (now - this.checkedAt >= 100) {
+        this.checkedAt = now;
+        if (!this.checkGame(now, duration)) return;
+      }
+    }
 
     if (this.mode === 'preparing' || this.mode === 'waitingBoundary') {
       this.publish();
-      if (!this.boundaryReached(t, duration)) return;
+      if (steam) {
+        if (this.cb.pendingInputs?.()) {
+          this.armStartedAt = t;
+          return;
+        }
+        const game = this.adapter.readGame();
+        if (!game?.ready || !game.controlsReady || game.stage.some(s => s.iconId !== this.snapshot[s.slotIndex]?.iconId)) return;
+        // 首个角色开声前静音键不可用。单角色直接跟随首次起音，其他情况在控件启用后静音预热。
+        if (!this.coldSingle) {
+          for (const s of game.stage) if (s.iconId !== null && !s.muted) this.adapter.setMute(s.slotIndex, true);
+          if (this.cb.pendingInputs?.()) return;
+        }
+        if (!game.playing || !this.hasKnownPhase) return;
+        const boundary = this.loopStartAt(t, duration);
+        if ((!this.coldSingle && boundary <= this.armStartedAt) || t - boundary > 0.15) return;
+      } else if (!this.boundaryReached(t, duration)) return;
       this.beginPlayback(t, duration);
       return;
     }
 
     // bonus 播放期间冻结派发：小节号不推进、不排新 cue，等动画播完再对齐
     if (this.bonusHold) {
-      this.tickBonusHold(t);
+      this.tickBonusHold();
       this.publish();
       return;
     }
 
     const progress = this.progressAt(t, duration);
     this.schedule(t, duration);
+    if (this.bonusHold) return;
 
     const loopStart = this.loopStartAt(t, duration);
     // 音乐重新起播/主循环 source 变化时锚点会跳变（实测跨了 15s 被误判成"掉帧跳过小节"）。
@@ -365,6 +453,15 @@ export class Transport {
     }
     this.lastLoopStart = loopStart;
     const nextBoundary = loopStart + duration;
+    // v2 在真实边界才推进和结束，避免提前停止抹掉末拍的定时器。
+    if (this.cycles) {
+      if (loopStart - this.advancedBoundary >= duration * 0.5) {
+        if (!this.advanceBar(loopStart, duration)) return;
+        this.schedule(t, duration);
+      }
+      this.publish();
+      return;
+    }
     const lookahead = this.getOptions().lookaheadMs / 1000;
     if (nextBoundary > this.advancedBoundary + 1e-6 && nextBoundary - t <= lookahead) {
       if (!this.advanceBar(nextBoundary, duration)) return;
@@ -409,7 +506,7 @@ export class Transport {
       : this.loopStartAt(t, duration);
     this.mode = 'playing';
     this.advancedBoundary = start;
-    this.applySnapshot();
+    if (!this.cycles) this.applySnapshot();
     this.enterBar(this.bar, start);
     this.cb.onBarStart(this.bar, this.mode);
     this.schedule(t, duration);
@@ -455,16 +552,25 @@ export class Transport {
   }
 
   private enterBar(bar: number, at: number): void {
+    if (this.cycles) this.clearTimers();
     this.barStartAudioTime = at;
     // desiredStage 反映「当前 bar 的期望舞台」：起播由 prepare 计算一次，此后随 bar 推进更新
-    if (this.project) this.snapshot = computeStageStateAtBar(this.project, bar);
+    const stage = this.cycles?.[bar - 1]?.startStage;
+    if (stage) {
+      this.snapshot = stage;
+      this.applySnapshot();
+    } else if (this.project) this.snapshot = computeStageStateAtBar(this.project, bar);
     const byKey = new Map<number, CueGroup>();
     for (const cue of this.compiled?.byFireBar.get(bar) ?? []) {
+      // v2 的起点快照已包含全部即时开关，避免重复点击反转状态。
+      if (stage && cue.fireFraction === 0 && !cue.preEquip) continue;
       if (this.fired.has(cue.id)) continue;
-      const key = Math.round(cue.fireFraction * 100000);
+      const unit = cue.preEquip ? this.prepareAt?.get(cue.bar - 1) : undefined;
+      const fraction = unit === undefined ? cue.fireFraction : unit / 1000;
+      const key = Math.round(fraction * 100000);
       const group = byKey.get(key);
       if (group) group.cues.push(cue);
-      else byKey.set(key, { key, fraction: cue.fireFraction, cues: [cue], scheduled: false });
+      else byKey.set(key, { key, fraction, cues: [cue], scheduled: false });
     }
     this.groups = [...byKey.values()].sort((a, b) => a.fraction - b.fraction);
   }
@@ -500,10 +606,24 @@ export class Transport {
     if (viaTimer && Math.abs(lateMs) < 60) {
       this.timerBias = clamp(this.timerBias * 0.8 + (lateMs / 1000) * 0.2, -0.025, 0.025);
     }
+    const point = this.adapter.kind === 'dom'
+      ? this.cycles?.[this.bar - 1]?.points.find(p => p.unit === Math.round(group.fraction * 1000))
+      : undefined;
+    let applied = false;
+    let prepared = false;
     for (const cue of group.cues) {
       if (this.fired.has(cue.id)) continue;
       this.fired.add(cue.id);
-      this.dispatch(cue);
+      if (cue.preEquip && this.cycles && this.adapter.kind === 'dom') {
+        if (!prepared) this.prepareGroup(group);
+        prepared = true;
+      } else if (point && cue.action !== 'EQUIP' && cue.action !== 'BONUS') {
+        if (!applied) {
+          this.snapshot = point.stage;
+          this.applySnapshot(false);
+          applied = true;
+        }
+      } else this.dispatch(cue);
       this.fireCount += 1;
       if (lateMs > lateFence) this.lateCount += 1;
       this.cb.onCue(cue, firedAt, lateMs);
@@ -520,6 +640,26 @@ export class Transport {
     }
     if (lateMs > lateFence) {
       this.cb.log('warn', `第 ${this.bar} 小节指令迟到 ${lateMs.toFixed(1)}ms（游戏掉帧或主线程阻塞）`);
+    }
+  }
+
+  /** 先点完所有删除键，退出动画同时进行，随后逐个拖入。 */
+  private prepareGroup(group: CueGroup): void {
+    const equips = group.cues.filter(cue => cue.preEquip && cue.iconId !== undefined);
+    const stage = this.adapter.getTrackedStage();
+    let delay = 0;
+    for (const cue of equips) {
+      if (stage[cue.slotIndex]?.iconId == null) continue;
+      this.adapter.clearSlot(cue.slotIndex);
+      delay = STEAM_EXIT_MS;
+    }
+    for (const cue of equips) {
+      this.adapter.equipIcon(cue.slotIndex, cue.iconId!, delay);
+      delay = 0;
+    }
+    for (const cue of equips) {
+      const target = this.cycles?.[cue.bar - 1]?.startStage[cue.slotIndex];
+      if (target && !target.audible) this.adapter.setMute(cue.slotIndex, true);
     }
   }
 
@@ -562,8 +702,7 @@ export class Transport {
    * 小节号停在触发轮，恢复时再按游戏当时所在的循环重新对齐。
    */
   private beginBonusHold(): void {
-    const t = this.adapter.getAudioTime();
-    this.bonusHold = { clickedAt: t, bar: this.bar, sawPlaying: false };
+    this.bonusHold = { clickedAt: performance.now() / 1000, bar: this.bar, sawPlaying: false };
     this.clearTimers();
     this.groups = [];
     this.cb.log(
@@ -572,23 +711,34 @@ export class Transport {
     );
   }
 
-  private tickBonusHold(t: number): void {
+  private tickBonusHold(): void {
     const hold = this.bonusHold;
     if (!hold) return;
     const playing = this.adapter.isBonusPlaying?.() === true;
     if (playing) hold.sawPlaying = true;
-    const elapsed = t - hold.clickedAt;
+    const elapsed = performance.now() / 1000 - hold.clickedAt;
 
     if (!hold.sawPlaying && elapsed > BONUS_START_TIMEOUT_SEC) {
       this.endBonusHold(`点击后 ${BONUS_START_TIMEOUT_SEC}s 仍未出现 bonus 动画，按未播放处理`);
       return;
     }
-    if (hold.sawPlaying && !playing) {
-      this.endBonusHold('bonus 动画播放完毕');
+    if (elapsed > BONUS_HOLD_MAX_SEC) {
+      if (this.cycles && this.cb.onFailure) this.cb.onFailure('Bonus 结束后舞台未恢复');
+      else this.endBonusHold(`bonus 等待超过 ${BONUS_HOLD_MAX_SEC}s`);
       return;
     }
-    if (elapsed > BONUS_HOLD_MAX_SEC) {
-      this.endBonusHold(`bonus 等待超过 ${BONUS_HOLD_MAX_SEC}s`);
+    if (hold.sawPlaying && !playing) {
+      // Steam 先移除视频，再释放 #lock-all。遮罩仍在时点击会被吞掉。
+      if (this.cycles && this.adapter.kind === 'dom') {
+        if (!this.adapter.readGame()?.ready || !this.adapter.hasLoopClock) {
+          hold.readySince = undefined;
+          return;
+        }
+        hold.readySince ??= performance.now();
+        if (performance.now() - hold.readySince < 120) return;
+        this.adapter.resyncStage();
+      }
+      this.endBonusHold('bonus 动画播放完毕');
     }
   }
 
@@ -599,6 +749,7 @@ export class Transport {
     this.bonusHold = null;
 
     const t = this.adapter.getAudioTime();
+    this.phaseSeenAt = performance.now();
     this.syncPhase(t);
     const duration = this.loopDuration();
     const loopStart = this.loopStartAt(t, duration);

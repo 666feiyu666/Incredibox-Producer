@@ -83,7 +83,7 @@ export function useBridge() {
             logs: event.logs.slice(-200),
           };
         case 'status':
-          return { ...prev, cdpConnected: event.cdpConnected, guest: event.guest };
+          return { ...prev, cdpConnected: event.cdpConnected, guest: event.guest, tick: event.guest ? prev.tick : null };
         case 'tick':
           return { ...prev, tick: event.state, options: event.options };
         case 'log':
@@ -144,7 +144,7 @@ export function useBridge() {
     });
     socket.addEventListener('close', () => {
       socketRef.current = null;
-      setState((prev) => ({ ...prev, connected: false }));
+      setState((prev) => ({ ...prev, connected: false, cdpConnected: false, guest: null, tick: null, version: null }));
       if (retryRef.current === null) {
         retryRef.current = window.setTimeout(() => {
           retryRef.current = null;
@@ -171,6 +171,10 @@ export function useBridge() {
     const socket = socketRef.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) return false;
     socket.send(JSON.stringify(command));
+    if (command.type === 'version:select') {
+      const { versionId, versionIndex } = command;
+      setState((prev) => ({ ...prev, version: { versionId, versionIndex, phase: 'selecting' } }));
+    }
     return true;
   }, []);
 

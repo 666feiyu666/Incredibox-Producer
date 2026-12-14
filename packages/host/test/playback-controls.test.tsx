@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { DEFAULT_RUNTIME_OPTIONS, emptyClip, emptyComposition, type GuestInfo, type PlaybackState } from '@ic/shared';
+import { CycleWorkspace } from '../src/app/CycleWorkspace.tsx';
+import type { BridgeApi } from '../src/app/useBridge.ts';
+
+vi.mock('../src/app/useCycleProject.ts', () => ({ useCycleProject: () => store }));
+const store = {
+  project: emptyComposition(), canEdit: true, loadState: 'ready', projects: [], recoveries: [],
+  adoptDuration: vi.fn(), update: vi.fn(), createProject: vi.fn(),
+};
+const send = vi.fn(() => true);
+const container = document.createElement('div');
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.clearAllMocks();
+  root = createRoot(container);
+  store.project = emptyComposition({ versionId: 'V1_Alpha', clips: [emptyClip()] });
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  vi.unstubAllGlobals();
+});
+
+function render(
+  guest: Partial<GuestInfo> = {}, mode: PlaybackState['mode'] = 'idle', equipLeadBeats = 1,
+  version: BridgeApi['version'] = null,
+) {
+  const bridge = {
+    guest: { adapterKind: 'dom', gameVersion: 1, gameReady: true, gameLoopSec: 5.333, ...guest },
+    tick: { mode }, send, version, connected: true,
+  } as unknown as BridgeApi;
+  act(() => root.render(
+    <CycleWorkspace bridge={bridge} options={{ ...DEFAULT_RUNTIME_OPTIONS, equipLeadBeats }} onOptions={() => {}} />,
+  ));
+}
+
+const button = (label: string) => [...container.querySelectorAll('button')].find(b => b.textContent?.includes(label))!;
+const space = () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+
+it('时钟尚未建立时可采用游戏时长，已有同版本时钟时采用精确值', () => {
+  render();
+  act(() => button('采用游戏时长').click());
+  expect(store.adoptDuration).toHaveBeenCalledWith(5.333, 'measured');
+  render({ clockSource: 'hook', loopDuration: 5.3333 });
+  act(() => button('采用游戏时长').click());
+  expect(store.adoptDuration).toHaveBeenLastCalledWith(5.3333, 'measured');
+  render({ clockSource: 'hook', loopDuration: 4 });
+  act(() => button('采用游戏时长').click());
+  expect(store.adoptDuration).toHaveBeenLastCalledWith(5.333, 'measured');
+});
+
+it('保留有歧义的旧版本标识，禁止用同编号覆盖它', () => {
+  store.project.versionId = 'V6_Dystopia';
+  render({ gameVersion: 6 });
+  expect(container.querySelector<HTMLSelectElement>('[title="作品版本"]')?.value).toBe('V6_Dystopia');
+  expect(container.textContent).toContain('请重新选择');
+  expect(button('采用游戏时长')).toBeUndefined();
+  expect(store.update).not.toHaveBeenCalled();
+});
+
+it('错版、舞台不可用及参考时长失配时，空格与按钮均不播放', () => {
+  store.project.timing = { confirmed: true, source: 'manual', referenceDurationSec: 5.333 };
+  for (const state of [{ gameVersion: 8 }, { gameReady: false }, { gameLoopSec: 4 }]) {
+    render(state);
+    expect(button('试听一次').disabled).toBe(true);
+    space();
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('等待循环时可按停止或空格取消', () => {
+  render({}, 'waitingBoundary');
+  button('停止').click();
+  space();
+  expect(send.mock.calls).toEqual([[{ type: 'composition:stop' }], [{ type: 'composition:stop' }]]);
+});
+
+it('明确提示清空舞台，用户点击后才请求切换，切换期间锁定播放和重复请求', () => {
+  const target = { versionId: 'V8_Dystopia', versionIndex: 7 };
+  store.project.versionId = target.versionId;
+  store.project.timing = { confirmed: true, source: 'manual', referenceDurationSec: 5.333 };
+  render();
+  expect(container.textContent).toContain('切换版本会清空当前游戏舞台');
+  expect(send).not.toHaveBeenCalled();
+  act(() => button('切到 V8 Dystopia').click());
+  expect(send).toHaveBeenCalledWith({ type: 'version:select', ...target });
+  expect(store.update).not.toHaveBeenCalled();
+  render({}, 'idle', 1, { ...target, phase: 'selecting' });
+  expect(button('切到 V8 Dystopia').disabled).toBe(true);
+  render({ gameVersion: 8 }, 'idle', 1, { ...target, phase: 'loading' });
+  expect(container.textContent).toContain('正在加载舞台');
+  expect(button('试听一次').disabled).toBe(true);
+  space();
+  expect(send).toHaveBeenCalledTimes(1);
+  render({ gameVersion: 8 }, 'idle', 1, { ...target, phase: 'ready' });
+  expect(container.textContent).toContain('游戏已切到 V8');
+  expect(button('试听一次').disabled).toBe(false);
+});
+
+it('切换失败展示 Bridge 的错误消息，允许重试', () => {
+  render({ gameVersion: 5 }, 'idle', 1, {
+    phase: 'error', versionId: 'V1_Alpha', versionIndex: 0, message: '请先打开游戏版本选择页',
+  });
+  expect(container.textContent).toContain('请先打开游戏版本选择页');
+  expect(button('切到 V1 Alpha').disabled).toBe(false);
+});
+
+it('按提前量与选中的起播轮次检查转场，单片段试听不受后续换装影响', () => {
+  const first = emptyClip('首段');
+  first.repeat = 3;
+  const second = emptyClip('下一段');
+  Object.assign(first.slots[0]!, { mode: 'set', iconId: 0, muteRanges: [{ start: 800, end: 1000 }] });
+  Object.assign(second.slots[0]!, { mode: 'set', iconId: 1 });
+  store.project.clips = [first, second];
+  store.project.timing = { confirmed: true, source: 'measured', referenceDurationSec: 5.333 };
+  render();
+  expect(button('从此片段播放').disabled).toBe(false);
+  render({}, 'idle', 2);
+  // 较长的提前量会按静音尾段收窄，较短的提前量仍须容纳实际手势。
+  expect(button('从此片段播放').disabled).toBe(false);
+  render({}, 'idle', 0.25);
+  expect(button('从此片段播放').disabled).toBe(true);
+  expect(button('试听一次').disabled).toBe(false);
+  expect(button('循环试听').disabled).toBe(false);
+  act(() => button('下一段').click());
+  expect(button('从此片段播放').disabled).toBe(false);
+  space();
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'composition:play', startClipId: second.id }));
+});

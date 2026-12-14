@@ -4,26 +4,14 @@
 
 ## 启动
 
-需要 Node.js >= 22.18、npm，以及用于模拟器的 Chrome/Edge，或 Steam 版 Incredibox。
-
-在仓库根目录安装依赖：
+使用 Node.js >= 22.18 和 npm。在 Steam 启动选项填入 `--remote-debugging-port=9222`，启动 Incredibox，进入混音舞台并保持窗口可见。仓库根目录运行
 
 ```powershell
 npm install
-```
-
-无游戏时启动模拟器：
-
-```powershell
-npm run sim
-```
-
-真实游戏：在 Steam 启动选项填入 `--remote-debugging-port=9222`，通过 Steam 启动游戏，再运行：
-
-```powershell
-$env:IC_NO_SIM = '1'
 npm run dev
 ```
+
+开发模式默认连接 Steam。无游戏时可用 `npm run sim` 启动 Chrome/Edge 模拟舞台。
 
 | 入口 | 地址 |
 | --- | --- |
@@ -53,13 +41,27 @@ $env:IC_CDP_PORT = '9233'
 npm run dev
 ```
 
-进入开发界面后，核对它访问的 `/health` 中 `library.dir` 与 `libraryId`，以及界面显示的保存位置，确认均为预期开发库。启动器统一传递 Bridge 地址的修复项见 [保存与恢复审阅修复](./working.md#保存与恢复审阅修复)。
+进入开发界面后，核对它访问的 `/health` 中 `library.dir` 与 `libraryId`，以及界面显示的保存位置，确认均为预期开发库。
 
 ## 使用
 
 选择作品版本，创建片段，设置七槽位与效果；试听后复制变体、排序和设置重复，保存或导出 JSON。具体交互见 [编辑界面](./editor.md)，槽位继承和时间规则见 [音乐项目](./music-project.md)。
 
-真机操作保持游戏窗口在前台并进入 mix 界面。检查版本与循环时长，清理遮罩及残留舞台状态后再试听。原生录制不在产品范围内；需要出带时使用 OBS Studio 等外部工具。
+选择与游戏一致的版本，点击“采用游戏时长”。旧作品如显示未知版本，请核对游戏版本后重新选择。播放前关闭游戏菜单和遮罩。等待起播和演奏中均可点击停止或按空格。
+
+### 真机验收
+
+保持 Bridge 运行，手动装载至少一个角色、关闭独奏并将所有角色静音，在另一个终端运行 `npm run test:steam`。脚本从当前舞台生成临时静音快照，检查错版、时长、等待中停止、实际轮长与舞台回读。测试不写项目库。
+
+至少两个角色时可运行 `npm run test:steam -- --gestures`。该项会撤下最后一个已装载的角色，下一轮装回并核对全场。测试期间保持窗口可见，勿手动操作。中断后检查舞台。
+
+完整工程验收会替换当前舞台。进入 V1 Alpha 后运行
+
+```powershell
+npm run test:project -- compositions/alpha_two.json
+```
+
+脚本沿用 CLI 播放通道，在每轮稳定区间核对角色、静音和独奏，结束时检查舞台静音。CLI 的 cue 计数只含定时派发，循环头直接应用的快照另计。输出电平需另测。
 
 ## 排障
 
@@ -70,7 +72,7 @@ npm run dev
 | 看不到作品 / 项目库不可用 | 核对 `/health` 里的 `library.dir` 与 `libraryId`；另一个 Bridge 是否占用同一目录、目录是否缺清单。旧版本的浏览器数据可以先用导出文件再从界面导入。规则见 [存储与标识](./music-project.md#存储与标识) |
 | 开发界面显示日常库，或改端口后仍连到旧 Bridge | 核对 `IC_WS_PORT` 与 `IC_BRIDGE_URL` 是否指向同一实例（不一致时 `npm run dev` 会报配置错误），按 [多实例启动](#多实例启动) 配置并确认界面显示的库位置 |
 | 换装/静音无反应 | 游戏是否前台、是否有 bonus/菜单遮罩、槽位和图标探测是否正确 |
-| 版本不一致 | 使用切版本入口；失败时手动进入目标版本 mix 界面，再探测 |
+| 版本不一致 | 手动进入工程版本，或在编辑器点击切换按钮。切换会清空游戏舞台 |
 | 时间未知或起播失准 | 检查循环观测与校准来源；清空舞台可能失去音频相位，不能把任意 BPM 当作对齐 |
 | 转场或密集效果被阻塞 | 按问题位置检查音色占用、空槽和尾部静音窗口；设备限制见 [游戏控制](./game-control.md) |
 
@@ -86,8 +88,7 @@ npm run dev
 | npm run build | 构建 Guest 与 Host |
 | npm run typecheck | 四个包的类型检查 |
 | npm test | 单元测试与 Host 保存流程集成测试（真实 Bridge + jsdom + fake-indexeddb，使用 `.data/test` 隔离目录） |
-| npm run test:e2e | 浏览器与模拟器端到端测试 |
-| npm run verify | 类型检查、单测、构建及端到端测试 |
+| npm run test:steam | 连接已运行的 Steam 游戏验收 |
+| npm run test:e2e | 隔离浏览器中的注入、握手和刷新恢复测试 |
+| npm run verify | 类型检查、单测、构建及连接测试 |
 | node aicomposer/cli.mjs compose/check/play | AI 辅助创作工具，用法见 [aicomposer](./aicomposer.md) |
-
-真机验收还需记录游戏版本、窗口条件、实际输入与声音结果。

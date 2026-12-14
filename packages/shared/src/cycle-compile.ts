@@ -384,7 +384,7 @@ export function planToLegacyProject(plan: LogicalPlan, project: CycleComposition
     const bar = index + 1;
     for (const point of cycle.points) {
       if (point.unit >= CYCLE_UNITS) continue;
-      const beat = Math.min(beatsPerBar, 1 + (point.unit / CYCLE_UNITS) * beatsPerBar);
+      const beat = 1 + (point.unit / CYCLE_UNITS) * beatsPerBar;
       for (const change of point.changes) {
         const base = {
           id: instructionId({
@@ -404,18 +404,10 @@ export function planToLegacyProject(plan: LogicalPlan, project: CycleComposition
             if (change.iconId === undefined) break;
             events.push({ ...base, action: 'EQUIP', iconId: change.iconId });
             break;
-          case 'clear': {
-            // 设备的「清空槽位」和换装一样是队列机制（下一个循环头生效）：
-            // 在上一轮尾部提前排队，目标循环起点才是真正的空位，且不会截短上一轮原本该响的尾部。
-            const preQueue = index > 0 && point.unit === 0;
-            events.push({
-              ...base,
-              bar: preQueue ? bar - 1 : bar,
-              beat: preQueue ? beatsPerBar : beat,
-              action: 'CLEAR',
-            });
+          case 'clear':
+            // Steam 的删除按钮会立即停止当前角色，不能提前截断上一轮。
+            events.push({ ...base, action: 'CLEAR' });
             break;
-          }
           case 'solo':
             events.push({ ...base, action: 'SOLO' });
             break;
@@ -462,7 +454,7 @@ export function planToLegacyProject(plan: LogicalPlan, project: CycleComposition
 // ---------------------------------------------------------------------------
 
 export interface DeviceCapabilities {
-  /** 已验证的最短操作间隔（秒）：同一点位多条指令串行下发的下界 */
+  /** 串行点击的预算（秒）。 */
   minActionIntervalSec: number;
   /** 旧音色 → 新音色替换所需的安全准备窗口（秒） */
   equipPrepWindowSec: number;
@@ -470,6 +462,8 @@ export interface DeviceCapabilities {
   canPrepareAhead: boolean;
   /** 是否能从游戏观测实际舞台（false 时状态只能标 unknown） */
   observesStage: boolean;
+  /** Steam 的删除即时生效，退场动画可以同时进行。 */
+  immediateClear?: boolean;
 }
 
 /** 模拟器（确定性舞台）的能力假设 */
@@ -480,14 +474,15 @@ export const SIM_CAPABILITIES: DeviceCapabilities = {
   observesStage: true,
 };
 
-/**
- * 真机兼容默认值：全部来自「待确认」的经验值。
- */
+/** Steam V1 在可见窗口中的手势预算。退场只等一次，点击和拖动串行。 */
+export const STEAM_EXIT_MS = 425;
+const STEAM_DRAG_SEC = 0.055;
 export const DEFAULT_DEVICE_CAPABILITIES: DeviceCapabilities = {
-  minActionIntervalSec: 0.09,
-  equipPrepWindowSec: 0.3,
+  minActionIntervalSec: 0.025,
+  equipPrepWindowSec: STEAM_EXIT_MS / 1000 + 0.025 + STEAM_DRAG_SEC,
   canPrepareAhead: true,
-  observesStage: false,
+  observesStage: true,
+  immediateClear: true,
 };
 
 export type TransitionKind = 'same' | 'clear' | 'prepare' | 'replace' | 'reuse';
@@ -507,6 +502,8 @@ export interface ExecutionPlan {
   instructions: LogicalInstruction[];
   cycles: number;
   transitions: TransitionCheck[];
+  /** 目标轮索引 → 上一轮可开始准备的位置，单位 0–1000。 */
+  prepareAt: Map<number, number>;
   issues: ValidationIssue[];
   blocking: boolean;
   /** 计划覆盖的总时长（秒）；没有已确认参考时长时为 null */
@@ -517,6 +514,8 @@ export interface PlanExecutionOptions {
   /** 循环试听：尾→头转场按「本片段自己」检查 */
   loop?: boolean;
   mode?: 'preview' | 'arrange';
+  equipLeadBeats?: number;
+  startCycle?: number;
 }
 
 /**
@@ -530,6 +529,7 @@ export function planExecution(
 ): ExecutionPlan {
   const issues: ValidationIssue[] = [...plan.issues];
   const transitions: TransitionCheck[] = [];
+  const prepareAt = new Map<number, number>();
   const cycles = plan.cycles;
   const durationSec = plan.durationSec;
 
@@ -567,12 +567,16 @@ export function planExecution(
   };
 
   for (let index = 0; index < cycles.length; index += 1) {
+    if (index <= (options.startCycle ?? 0) && !options.loop) continue;
     const next = cycles[index]!;
     const previousCycle = options.loop ? next : cycles[index - 1];
     if (!previousCycle) continue;
     const previousClip = clipById(plan.snapshot, previousCycle.occurrence.clipId);
     const previousEnd = previousCycle.points[previousCycle.points.length - 1]?.stage ?? previousCycle.startStage;
     const nextStart = next.startStage;
+    let leadUnits = Math.max(0, Math.min(CYCLE_UNITS,
+      Math.floor((options.equipLeadBeats ?? 1) * CYCLE_UNITS / LEGACY_BEATS_PER_CYCLE)));
+    const prepSec = capabilities.equipPrepWindowSec;
 
     for (let slotIndex = 0; slotIndex < SLOT_COUNT; slotIndex += 1) {
       const before = previousEnd[slotIndex]?.iconId ?? null;
@@ -632,6 +636,7 @@ export function planExecution(
         );
         continue;
       }
+      if (capabilities.immediateClear) leadUnits = Math.min(leadUnits, tailUnits);
       const tailSec = (tailUnits / CYCLE_UNITS) * durationSec;
       check(
         'replace',
@@ -639,15 +644,14 @@ export function planExecution(
         slotIndex,
         before,
         after,
-        tailSec + 1e-9 >= capabilities.equipPrepWindowSec
+        tailSec + 1e-9 >= prepSec
           ? null
           : `槽位 ${slotIndex + 1} 在上一轮结尾只有 ${tailSec.toFixed(2)}s 静音窗口，` +
-            `换装需要 ${capabilities.equipPrepWindowSec.toFixed(2)}s：请给上一片段留出尾部静音，或把新音色放到空槽`,
+            `换装需要 ${prepSec.toFixed(2)}s：请给上一片段留出尾部静音，或把新音色放到空槽`,
       );
     }
 
-    // 同一音色跨槽位搬移 = 先释放旧槽、再装载新槽，两条队列在同一轮尾部完成。
-    // 只要设备支持提前准备即可执行；串行耗时由 boundary-congestion 检查覆盖。
+    // 同一图标在角色退出动画结束后仍可能被占用。
     const previousIcons = iconBySlot(previousEnd);
     const nextIcons = iconBySlot(nextStart);
     for (const [iconId, slotIndex] of previousIcons) {
@@ -659,29 +663,26 @@ export function planExecution(
           nextSlot,
           iconId,
           iconId,
-          capabilities.canPrepareAhead
+          capabilities.canPrepareAhead && !capabilities.immediateClear
             ? null
-            : `音色 #${iconId} 从槽位 ${slotIndex + 1} 移到 ${nextSlot + 1}：需要提前准备音色，当前设备不支持`,
+            : `音色 #${iconId} 从槽位 ${slotIndex + 1} 移到 ${nextSlot + 1}：请先撤下，隔一轮再装载`,
         );
       }
     }
 
-    // 队列耗时：边界指令必须能在上一轮结尾的静音窗口里串行做完
-    if (durationSec !== null) {
-      const lastUnit = previousCycle.points[previousCycle.points.length - 1]?.unit ?? 0;
-      const windowSec = ((CYCLE_UNITS - lastUnit) / CYCLE_UNITS) * durationSec;
-      const requiredSec = next.boundaryChanges.length * capabilities.minActionIntervalSec;
-      if (next.boundaryChanges.length > 0 && requiredSec > windowSec + 1e-9) {
-        issues.push({
-          severity: 'warning',
-          code: 'boundary-congestion',
-          message:
-            `循环起点有 ${next.boundaryChanges.length} 条操作，按已验证间隔需要 ${requiredSec.toFixed(2)}s，` +
-            `而上一轮结尾只剩 ${windowSec.toFixed(2)}s 窗口`,
-          clipId: next.occurrence.clipId,
-          repeatIndex: next.occurrence.repeatIndex,
-          at: 0,
-        });
+    if (capabilities.immediateClear && durationSec !== null && !options.loop) {
+      const equips = next.boundaryChanges.filter(change => change.kind === 'equip');
+      const replacements = equips.filter(change => previousEnd[change.slotIndex]?.iconId != null);
+      const muted = equips.filter(change => !nextStart[change.slotIndex]?.audible);
+      const leadSec = leadUnits * durationSec / CYCLE_UNITS;
+      const required = (replacements.length ? STEAM_EXIT_MS / 1000 : 0) +
+        (replacements.length + muted.length) * capabilities.minActionIntervalSec +
+        equips.length * STEAM_DRAG_SEC;
+      if (equips.length) prepareAt.set(index, CYCLE_UNITS - leadUnits);
+      if (required > leadSec + 1e-9 && !transitions.some(t => t.cycleIndex === index && !t.ok)) {
+        issues.push({ severity: 'error', code: 'transition-blocked', clipId: next.occurrence.clipId,
+          repeatIndex: next.occurrence.repeatIndex, at: 0,
+          message: `换装预计需要 ${required.toFixed(2)}s，可用窗口只有 ${leadSec.toFixed(2)}s，请分轮换装` });
       }
     }
 
@@ -715,6 +716,7 @@ export function planExecution(
     instructions: plan.instructions,
     cycles: plan.cycles.length,
     transitions,
+    prepareAt,
     issues,
     blocking: blockingIssues(issues).length > 0,
     totalDurationSec,

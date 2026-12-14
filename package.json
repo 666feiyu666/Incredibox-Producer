@@ -16,6 +16,8 @@
     "sim": "npm run build:guest && node packages/bridge/src/server.ts --launch-sim",
     "dev": "node scripts/dev.mjs",
     "test": "vitest run",
+    "test:project": "node scripts/steam-project.mjs",
+    "test:steam": "node scripts/steam.mjs",
     "test:e2e": "node scripts/e2e.mjs",
     "verify": "npm run typecheck && npm run test && npm run build && npm run test:e2e"
   },

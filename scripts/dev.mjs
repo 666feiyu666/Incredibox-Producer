@@ -6,7 +6,7 @@
  *   3. packages/host   vite dev            → 5173（/host 代理到 Bridge）
  *
  * 环境变量：
- *   IC_NO_SIM=1     不自动拉起模拟器浏览器（已有真实游戏在跑时用）
+ *   IC_NO_SIM=0     显式拉起模拟器，默认连接 Steam 游戏
  *   IC_CDP_PORT     真实游戏的远程调试端口（默认 9222）
  *   IC_WS_PORT      Bridge 端口（默认 9451）
  */
@@ -86,7 +86,7 @@ console.log(`
   Incredibox Composer · dev
   ──────────────────────────────
   Host UI (vite)   http://127.0.0.1:5173/
-  模拟器           http://127.0.0.1:${wsPort}/sim/
+  控制目标         ${process.env.IC_NO_SIM === '0' ? '模拟器' : 'Steam Incredibox'}
   Bridge           ${bridgeUrl}（Vite 代理目标）
   CDP              http://127.0.0.1:${cdpPort}
   项目库（开发）   ${libraryDir}
@@ -100,7 +100,7 @@ run('bridge', process.execPath, [
   '--cdp-port',
   cdpPort,
   ...libraryArgs,
-  ...(process.env.IC_NO_SIM === '1' ? [] : ['--launch-sim']),
+  ...(process.env.IC_NO_SIM === '0' ? ['--launch-sim'] : []),
 ]);
 run('host', 'npm', ['--prefix', 'packages/host', 'run', 'dev'], {
   shell: isWin,

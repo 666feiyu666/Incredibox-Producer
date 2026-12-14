@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs';
 import { dirname, basename } from 'node:path';
-import { AGENT_GLOBAL, type GuestCommand, type InputOp } from '@ic/shared';
+import { AGENT_GLOBAL, gameVersionPreset, type GuestCommand, type InputOp } from '@ic/shared';
 
 export interface CdpTarget {
   id: string;
@@ -16,17 +16,36 @@ export interface CdpCallbacks {
   log(level: 'info' | 'warn' | 'error' | 'success', message: string): void;
 }
 
-const SKIP_URL = /^(devtools:|chrome-extension:|about:blank|chrome:|edge:)/i;
-
 /** 在 CDP target 列表里挑出「游戏主渲染页面」 */
 export function pickGameTarget(targets: CdpTarget[]): CdpTarget | null {
-  const pages = targets.filter((t) => t.type === 'page' && !SKIP_URL.test(t.url));
-  if (pages.length === 0) return null;
-  const preferred = pages.find((t) => /incredibox|steam|electron/i.test(`${t.url} ${t.title}`));
-  if (preferred) return preferred;
-  const sim = pages.find((t) => /\/sim|\/simulator/i.test(t.url));
-  if (sim) return sim;
-  return pages[0] ?? null;
+  let simulator: CdpTarget | null = null;
+  for (const target of targets) {
+    if (target.type !== 'page' || !URL.canParse(target.url)) continue;
+    const url = new URL(target.url);
+    if (
+      target.title === 'Incredibox' && url.protocol === 'file:' && !url.host &&
+      url.pathname.endsWith('/resources/app.asar/src/app.html')
+    ) return target;
+    if (
+      target.title === 'Incredibox 模拟舞台（开发用）' && url.protocol === 'http:' &&
+      ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) &&
+      /^\/sim\/(?:index\.html)?$/.test(url.pathname)
+    ) simulator ??= target;
+  }
+  return simulator;
+}
+
+type Point = { x: number; y: number };
+
+function validPoint(point?: Point): point is Point {
+  return !!point && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.y >= 0;
+}
+
+function validInput(op: InputOp): op is InputOp & (
+  { kind: 'click'; point: Point } | { kind: 'drag'; from: Point; to: Point }
+) {
+  if (!op || (op.delayMs !== undefined && (!Number.isFinite(op.delayMs) || op.delayMs < 0))) return false;
+  return op.kind === 'click' ? validPoint(op.point) : op.kind === 'drag' && validPoint(op.from) && validPoint(op.to);
 }
 
 /**
@@ -52,6 +71,7 @@ export class CdpManager {
   private inputChain: Promise<void> = Promise.resolve();
   /** 被取消的运行（runId）：尚未执行的手势直接跳过 */
   private cancelledRuns = new Set<string>();
+  private pendingDelay: { runId?: string; cancel: () => void } | null = null;
 
   private readonly opts: {
     host: string;
@@ -189,29 +209,41 @@ export class CdpManager {
       port: this.opts.port,
     })) as unknown as CdpSession;
 
-    client.on('disconnect', () => {
+    const disconnected = () => {
       if (this.client === client) {
         this.client = null;
         this.injectedHash = null;
+        this.earlyScriptId = null;
         this.target = null;
-        this.cb.log('warn', 'CDP 连接断开，等待游戏重启后自动重连…');
+        this.cb.log('warn', 'CDP 连接断开，等待游戏页面后自动重连…');
         this.cb.onStatus(false, { error: 'disconnected' });
       }
-    });
+    };
+    client.on('disconnect', disconnected);
 
     await client.Runtime.enable();
     await client.Page.enable().catch(() => undefined);
     await client.Runtime.addBinding({ name: '__INCREDIBOX_AGENT_EMIT__' });
 
     client.on('Runtime.bindingCalled', (event: { name: string; payload: string }) => {
-      if (event.name === '__INCREDIBOX_AGENT_EMIT__') this.cb.onGuestMessage(event.payload);
+      if (client === this.client && event.name === '__INCREDIBOX_AGENT_EMIT__') this.cb.onGuestMessage(event.payload);
+    });
+
+    // 模拟器标签页若导航到其他页面，断开并重新选目标。
+    client.on('Page.frameNavigated', ({ frame }: { frame: { parentId?: string; url: string } }) => {
+      if (!frame.parentId && frame.url.split(/[?#]/)[0] !== target.url.split(/[?#]/)[0]) {
+        disconnected();
+        void client.close();
+      }
     });
 
     // 页面刷新 / 导航后上下文重建，需要重新注入
     client.on('Runtime.executionContextsCleared', () => {
       this.injectedHash = null;
       this.cb.log('info', '页面上下文已重建，准备重新注入');
-      setTimeout(() => void this.inject('上下文重建'), 250);
+      setTimeout(() => {
+        if (client === this.client) void this.inject('上下文重建');
+      }, 250);
     });
 
     return client;
@@ -220,7 +252,9 @@ export class CdpManager {
   /** 把 bundle 注入目标页面（幂等：先 dispose 旧实例） */
   async inject(reason: string): Promise<boolean> {
     const client = this.client;
-    if (!client) return false;
+    if (!client || !this.target) return false;
+    const page = JSON.stringify(this.target.url.split(/[?#]/)[0]);
+    const match = `window === top && location.href.split(/[?#]/)[0] === ${page}`;
     let source: string;
     try {
       source = readFileSync(this.opts.bundlePath, 'utf8');
@@ -246,8 +280,10 @@ export class CdpManager {
     // 关键：AudioContext 往往在页面加载时就创建好了，而注入发生在那之后 ——
     // 只 patch 构造器会永远抓不到已存在的 ctx。用 addScriptToEvaluateOnNewDocument
     // 让 hook 在文档创建时（游戏脚本之前）就装上去，刷新/导航后也自动生效。
-    await this.installEarlyHook(source);
+    if (client !== this.client) return false;
+    await this.installEarlyHook(`if (${match}) {\n${source}\n}`);
     const expression = `(() => {
+  if (!(${match})) return 'ERR:目标页面已变化';
   try {
     if (window.${AGENT_GLOBAL} && typeof window.${AGENT_GLOBAL}.dispose === 'function') {
       window.${AGENT_GLOBAL}.dispose();
@@ -366,7 +402,8 @@ ${source}
     ops: InputOp[],
     context?: { runId?: string; batchId?: number },
   ): Promise<{ ok: boolean; cancelled?: boolean; queuedMs: number; execMs: number; error?: string }> {
-    const queuedAt = Date.now();
+    const queuedAt = performance.now();
+    const session = this.client;
     const runId = context?.runId;
     let cancelled = false;
     let batchStart = 0;
@@ -374,40 +411,54 @@ ${source}
     // 严格串行 + 手势之间留间隔：一次 preheat 可能连发 5~7 个拖拽，
     // 真机在上一手势还没回位时收到下一个 pointerdown 会直接丢弃。
     this.inputChain = this.inputChain.then(async () => {
-      batchStart = Date.now();
+      batchStart = performance.now();
       try {
         if (runId && this.cancelledRuns.has(runId)) {
           cancelled = true;
           return;
         }
-        if (!this.client) {
+        if (!session) {
           failure = 'CDP 未连接';
           return;
         }
+        if (!Array.isArray(ops) || !ops.length || !ops.every(validInput)) {
+          failure = '输入批次为空或含无效手势';
+          return;
+        }
         for (const op of ops) {
+          if (op.delayMs && !this.cancelledRuns.has(runId ?? '')) {
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, op.delayMs);
+              this.pendingDelay = { runId, cancel: () => { clearTimeout(timer); resolve(); } };
+            });
+            this.pendingDelay = null;
+          }
           if (runId && this.cancelledRuns.has(runId)) {
             cancelled = true;
             return;
           }
-          if (op.delayMs && op.delayMs > 0) {
-            await new Promise((resolve) => setTimeout(resolve, op.delayMs));
+          if (session !== this.client) {
+            failure = 'CDP 会话已断开或切换';
+            return;
           }
-          if (op.kind === 'click' && op.point) {
-            await this.click(op.point.x, op.point.y);
-          } else if (op.kind === 'drag' && op.from && op.to) {
-            await this.drag(op.from, op.to, 5);
+          const result = op.kind === 'click'
+            ? await this.click(op.point.x, op.point.y)
+            : await this.drag(op.from, op.to, 3);
+          if (!result.ok) {
+            failure = (op.source ?? op.kind) + ' 执行失败：' + (result.error ?? '未知错误');
+            return;
           }
-          await new Promise((resolve) => setTimeout(resolve, 12));
+
         }
       } catch (err) {
         failure = String(err);
       }
     });
     await this.inputChain;
-    const finishedAt = Date.now();
+    const finishedAt = performance.now();
     const startedAt = batchStart || queuedAt;
-    const queuedMs = Math.max(0, startedAt - queuedAt);
-    const execMs = Math.max(0, finishedAt - startedAt);
+    const queuedMs = Math.max(0, Math.round(startedAt - queuedAt));
+    const execMs = Math.max(0, Math.round(finishedAt - startedAt));
     if (failure) return { ok: false, queuedMs, execMs, error: failure };
     if (cancelled) return { ok: false, cancelled: true, queuedMs, execMs };
     return { ok: true, queuedMs, execMs };
@@ -416,6 +467,7 @@ ${source}
   /** 取消某个 runId 尚未执行的输入（正在执行的手势不中断） */
   cancelInputs(runId: string): void {
     this.cancelledRuns.add(runId);
+    if (this.pendingDelay?.runId === runId) this.pendingDelay.cancel();
   }
 
   /** 重载页面（页面被脚本卡死 / 需要从头开始时的逃生通道） */
@@ -436,11 +488,7 @@ ${source}
 
   /** 真实鼠标点击（合成 DOM 事件对某些框架无效时用这个） */
   async click(x: number, y: number): Promise<{ ok: boolean; error?: string }> {
-    return this.mouse([
-      { type: 'mouseMoved', x, y },
-      { type: 'mousePressed', x, y },
-      { type: 'mouseReleased', x, y },
-    ]);
+    return this.mouse({ x, y }, { x, y }, 0, 0);
   }
 
   /** 真实鼠标拖拽（从音色图标拖到小人身上） */
@@ -450,84 +498,55 @@ ${source}
     steps = 12,
     holdMs = 0,
   ): Promise<{ ok: boolean; error?: string }> {
-    // holdMs > 0：按住不动一小会儿再移动，兼容游戏的「长按进入拖拽」判定
-    const pressed = await this.mouse([
-      { type: 'mouseMoved', x: from.x, y: from.y },
-      { type: 'mousePressed', x: from.x, y: from.y },
-    ]);
-    if (!pressed.ok) return pressed;
-    if (holdMs > 0) await new Promise((resolve) => setTimeout(resolve, holdMs));
-    const moves: Array<{ type: 'mouseMoved' | 'mousePressed' | 'mouseReleased'; x: number; y: number }> = [];
-    for (let i = 1; i <= steps; i += 1) {
-      moves.push({
-        type: 'mouseMoved',
-        x: from.x + ((to.x - from.x) * i) / steps,
-        y: from.y + ((to.y - from.y) * i) / steps,
-      });
-    }
-    moves.push({ type: 'mouseReleased', x: to.x, y: to.y });
-    return this.mouse(moves);
-  }
-
-  /** 真实触摸拖拽（部分 HTML5 音乐游戏只绑 touch 事件） */
-  async touchDrag(
-    from: { x: number; y: number },
-    to: { x: number; y: number },
-    steps = 14,
-    holdMs = 0,
-  ): Promise<{ ok: boolean; error?: string }> {
-    const client = this.client;
-    if (!client) return { ok: false, error: 'CDP 未连接' };
-    const points = (x: number, y: number) => [{ x, y, id: 1, radiusX: 2, radiusY: 2, force: 1 }];
-    try {
-      await client.Input.dispatchTouchEvent({ type: 'touchStart', touchPoints: points(from.x, from.y) });
-      if (holdMs > 0) await new Promise((resolve) => setTimeout(resolve, holdMs));
-      for (let i = 1; i <= steps; i += 1) {
-        await client.Input.dispatchTouchEvent({
-          type: 'touchMove',
-          touchPoints: points(
-            from.x + ((to.x - from.x) * i) / steps,
-            from.y + ((to.y - from.y) * i) / steps,
-          ),
-        });
-        await new Promise((resolve) => setTimeout(resolve, 16));
-      }
-      await client.Input.dispatchTouchEvent({ type: 'touchEnd', touchPoints: [] });
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: String(err) };
-    }
+    return this.mouse(from, to, steps, holdMs);
   }
 
   private async mouse(
-    events: Array<{ type: 'mouseMoved' | 'mousePressed' | 'mouseReleased'; x: number; y: number }>,
+    from: Point,
+    to: Point,
+    steps: number,
+    holdMs: number,
   ): Promise<{ ok: boolean; error?: string }> {
     const client = this.client;
     if (!client) return { ok: false, error: 'CDP 未连接' };
+    if (!validPoint(from) || !validPoint(to)) return { ok: false, error: '鼠标坐标无效' };
+    let pressed = false;
+    let position = from;
+    const dispatch = async (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', point: Point) => {
+      if (type === 'mousePressed') pressed = true;
+      await client.Input.dispatchMouseEvent({
+        type,
+        x: point.x,
+        y: point.y,
+        button: type === 'mouseMoved' ? 'none' : 'left',
+        buttons: pressed && type !== 'mouseReleased' ? 1 : 0,
+        clickCount: type === 'mouseMoved' ? 0 : 1,
+        pointerType: 'mouse',
+      });
+      if (type === 'mouseReleased') pressed = false;
+      position = point;
+
+    };
     try {
-      for (const event of events) {
-        await client.Input.dispatchMouseEvent({
-          type: event.type,
-          x: event.x,
-          y: event.y,
-          button: event.type === 'mouseMoved' ? 'none' : 'left',
-          buttons: event.type === 'mouseReleased' ? 0 : event.type === 'mouseMoved' ? 1 : 1,
-          clickCount: event.type === 'mouseMoved' ? 0 : 1,
-          pointerType: 'mouse',
+      await dispatch('mouseMoved', from);
+      await dispatch('mousePressed', from);
+      if (holdMs > 0) await new Promise((resolve) => setTimeout(resolve, holdMs));
+      for (let i = 1; i <= steps; i += 1) {
+        await dispatch('mouseMoved', {
+          x: from.x + ((to.x - from.x) * i) / steps,
+          y: from.y + ((to.y - from.y) * i) / steps,
         });
-        await new Promise((resolve) => setTimeout(resolve, 8));
       }
+      await dispatch('mouseReleased', to);
       return { ok: true };
     } catch (err) {
+      // 即使某次移动失败，也要在原 CDP 会话的最后已知位置尝试释放鼠标。
+      if (pressed) await dispatch('mouseReleased', position).catch(() => undefined);
       return { ok: false, error: String(err) };
     }
   }
 
-  /**
-   * 让游戏切换版本（多步 UI 流程，全部用真实鼠标事件）：
-   *   点版本图标 → 等封面页 "INCREDIBOX Vx" → 点绿色 ▶ → 等 mix 界面（20 个音色图标）
-   * 每一步都轮询确认，不盲点。
-   */
+  /** 按可见的菜单、封面和版本按钮导航，页面换代后重新读取状态。 */
   async selectVersion(
     versionIndex: number,
     versionId: string,
@@ -537,86 +556,53 @@ ${source}
     if (!client) return { ok: false, error: 'CDP 未连接' };
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    const pageText = async (): Promise<string> => {
-      const res = await this.evaluate('document.body.innerText || ""');
-      return typeof res.value === 'string' ? res.value : '';
-    };
-    const clickExpr = async (expr: string): Promise<boolean> => {
-      const geo = await this.evaluate(`JSON.stringify(${expr})`);
-      if (!geo.ok || !geo.value) return false;
-      let point: { x?: number; y?: number } | null = null;
-      try {
-        point = JSON.parse(String(geo.value)) as { x?: number; y?: number };
-      } catch {
-        return false;
-      }
-      if (!point || typeof point.x !== 'number' || typeof point.y !== 'number') return false;
-      const clicked = await this.click(point.x, point.y);
-      return clicked.ok;
-    };
-
     const want = versionIndex + 1;
-    onState({ phase: 'selecting' });
-
-    // 首页 / 版本封面 / mix 三个界面的 DOM 极其相似，不去猜"当前在哪个界面"，
-    // 而是直接「点版本图标 → 读标题校验」，不对就换一个导航入口重试。
-    const readVersion = async (): Promise<number | null> => {
-      const match = (await pageText()).match(/INCREDIBOX\s*V(\d+)/i);
-      return match ? Number(match[1]) : null;
-    };
-    const viconExpr = `(()=>{const e=[...document.querySelectorAll('.vicon')][${versionIndex}];if(!e)return null;const r=e.getBoundingClientRect();if(r.width<4||r.height<4)return null;return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`;
-    const navExprs = [
-      `(()=>{const e=document.getElementById('bt-home');if(!e)return null;const r=e.getBoundingClientRect();if(r.width<4||r.height<4)return null;return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`,
-      `(()=>{const b=[...document.querySelectorAll('.bt-round')].filter((e)=>{const r=e.getBoundingClientRect();return r.width>20&&r.width<120&&r.x<innerWidth*0.35&&(r.y+r.height/2)>innerHeight*0.7;});const e=b[0];if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`,
-      `(()=>{const e=document.getElementById('bt-tool');if(!e)return null;const r=e.getBoundingClientRect();if(r.width<4||r.height<4)return null;return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`,
-    ];
-
-    let current = await readVersion();
-    for (let attempt = 0; attempt < 4 && current !== want; attempt += 1) {
-      if (attempt > 0) {
-        await clickExpr(navExprs[(attempt - 1) % navExprs.length]!);
-        await wait(1200);
-      }
-      if (!(await clickExpr(viconExpr))) {
-        this.cb.log('warn', `切换尝试 ${attempt + 1}：页面上找不到版本图标`);
-        continue;
-      }
-      for (let i = 0; i < 10; i += 1) {
-        await wait(400);
-        current = await readVersion();
-        if (current === want) break;
-      }
-      if (current !== want) {
-        this.cb.log('info', `切换尝试 ${attempt + 1}：页面显示 V${current ?? '?'}，换入口重试`);
-      }
-    }
-    if (current !== want) {
-      return {
-        ok: false,
-        error: `没能自动切到 V${want}（页面显示 V${current ?? '?'}）—— 请在游戏里手动切版本，再点「◎ 探测游戏」`,
-      };
+    if (!Number.isInteger(versionIndex) || gameVersionPreset(want)?.id !== versionId) {
+      return { ok: false, error: '游戏版本编号与名称不符' };
     }
     const detected = `INCREDIBOX V${want}`;
-    onState({ phase: 'opening', detected });
+    const ready = async () => {
+      const status = await this.evaluate(`window.${AGENT_GLOBAL}?.status()`);
+      const info = status.value as { gameVersion?: number; gameReady?: boolean } | undefined;
+      return info?.gameVersion === want && info.gameReady;
+    };
+    if (await ready()) return { ok: true, detected };
+    // 版本图标在混音页下方仍有布局尺寸，必须检查实际命中元素。
+    const clickVisible = async (selector: string) => {
+      const point = await this.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el || document.hidden) return null;
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        return r.width && r.height && el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+      })()`);
+      const p = point.value as Point | undefined;
+      return validPoint(p) && (await this.click(p.x, p.y)).ok;
+    };
 
-    // 封面页底部中间的圆形 ▶
-    await wait(700);
-    onState({ phase: 'loading', detected });
-    const entered = await clickExpr(
-      `(()=>{const b=[...document.querySelectorAll('.bt-round')].filter((e)=>{const r=e.getBoundingClientRect();return r.width>20&&r.width<120&&!e.classList.contains('bt-80')&&(r.y+r.height/2)>innerHeight*0.7;});const e=b[0];if(!e)return null;const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`,
-    );
-    if (!entered) return { ok: false, error: '找不到封面页的播放按钮', detected };
-
-    // mix 界面就绪标志：20 个音色图标
-    for (let i = 0; i < 30; i += 1) {
-      await wait(700);
-      const count = await this.evaluate(`document.querySelectorAll('[data-picto-num]').length`);
-      if (Number(count.value) === 20) {
-        this.cb.log('success', `已切换到 ${detected}（${versionId}）`);
-        return { ok: true, detected };
+    onState({ phase: 'selecting' });
+    const icon = '#icon' + want + '.vicon';
+    // 初次进入封面时按钮已经布局，但过场尚未结束，需等待可交互。
+    let previous = '';
+    let clickedAt = 0;
+    for (let i = 0; i < 100; i++) {
+      if (client !== this.client) return { ok: false, error: '切换时游戏连接中断' };
+      if (await ready()) return { ok: true, detected };
+      const cover = await this.evaluate(`!!document.querySelector('${icon}.open')`);
+      const buttons = [icon, cover.value ? '#home-bt-play' : '#home-bt-switch', '#bt-home', '#bt-tool'];
+      for (const selector of buttons) {
+        if (previous === selector && Date.now() - clickedAt < 2000) break;
+        if (!(await clickVisible(selector))) continue;
+        if (selector === icon) onState({ phase: 'opening' });
+        if (selector === '#home-bt-play') onState({ phase: 'loading', detected });
+        previous = selector;
+        clickedAt = Date.now();
+        await wait(950);
+        break;
       }
+      await wait(200);
     }
-    return { ok: false, error: '等待 mix 界面加载超时', detected };
+    return { ok: false, error: `请手动进入 V${want} 的混音舞台` };
   }
 
   /** 把 Host 指令转发给 Guest */
@@ -625,10 +611,10 @@ ${source}
     if (!client) return false;
     const payload = JSON.stringify(JSON.stringify(command));
     const expression =
-      `window.${AGENT_GLOBAL} && window.${AGENT_GLOBAL}.receive(${payload});`;
+      `!!window.${AGENT_GLOBAL} && (window.${AGENT_GLOBAL}.receive(${payload}), true)`;
     try {
-      await client.Runtime.evaluate({ expression, returnByValue: false });
-      return true;
+      const result = await client.Runtime.evaluate({ expression, returnByValue: true });
+      return !result.exceptionDetails && result.result?.value === true;
     } catch (err) {
       this.cb.log('warn', `指令下发失败：${String(err)}`);
       return false;
@@ -661,10 +647,6 @@ interface CdpSession {
     captureScreenshot(params?: { format?: string; fromSurface?: boolean }): Promise<{ data?: string }>;
   };
   Input: {
-    dispatchTouchEvent(params: {
-      type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel';
-      touchPoints: Array<{ x: number; y: number; id?: number; radiusX?: number; radiusY?: number; force?: number }>;
-    }): Promise<unknown>;
     dispatchMouseEvent(params: {
       type: 'mouseMoved' | 'mousePressed' | 'mouseReleased';
       x: number;

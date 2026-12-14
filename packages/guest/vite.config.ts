@@ -36,11 +36,6 @@ export default defineConfig({
     minify: false,
     sourcemap: false,
     reportCompressedSize: false,
-    rollupOptions: {
-      output: {
-        inlineDynamicImports: true,
-      },
-    },
   },
   define: {
     __BUNDLE_HASH__: JSON.stringify(bundleStamp()),

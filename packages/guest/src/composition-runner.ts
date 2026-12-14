@@ -4,6 +4,8 @@ import {
   blockingIssues,
   compileComposition,
   describeIssueLocation,
+  durationMismatch,
+  gameVersionPreset,
   planExecution,
   planToLegacyProject,
   type CompositionPlayMode,
@@ -30,6 +32,7 @@ export interface CompositionRunnerDeps {
   transport: Transport;
   getOptions: () => RuntimeOptions;
   log: (level: 'info' | 'warn' | 'error' | 'success', message: string) => void;
+  cancelInputs: (runId: string, cleanup: () => void) => void;
   /** 把可定位的问题送回 Host（播放被拒绝时同样上报） */
   emitIssues: (runId: string, issues: ValidationIssue[]) => void;
 }
@@ -78,11 +81,36 @@ export class CompositionRunner {
     const singleCycle = mode === 'once' || mode === 'loop';
     const plan = compileComposition(composition, singleCycle ? { clipId: startClipId, maxCycles: 1 } : {});
     const capabilities = this.capabilities();
+    const startBar = resolveStartBar(plan, startClipId);
     const execution = planExecution(plan, capabilities, {
       mode: 'arrange',
       loop: mode === 'loop',
+      startCycle: startBar - 1,
+      equipLeadBeats: this.deps.getOptions().equipLeadBeats,
     });
 
+    const reject = (code: string, message: string) => {
+      execution.issues.push({ severity: 'error', code, message });
+      execution.blocking = true;
+    };
+    if (startClipId !== undefined && !composition.clips.some(c => c.id === startClipId)) {
+      reject('clip-missing', '找不到起播片段，请重新选择');
+    }
+    if (plan.durationSec === null) reject('timing-required', '正式播放前请先确认循环时长');
+    const adapter = this.deps.adapter;
+    if (adapter.kind === 'dom') {
+      const game = adapter.readGame();
+      if (!game?.ready) reject('stage-unavailable', '请保持游戏混音舞台可见，关闭菜单并等待角色就位');
+      else if (gameVersionPreset(game.version)?.id !== composition.versionId) {
+        reject('version-mismatch', `当前游戏为 V${game.version}，与作品 ${composition.versionId} 不符`);
+      } else if (durationMismatch(plan.durationSec, game.loopSec)) {
+        reject('duration-mismatch', `游戏循环为 ${game.loopSec}s，请重新校准作品`);
+      } else if (adapter.clockSource === 'override') {
+        reject('clock-override', '请关闭手动时钟覆盖，使用游戏音频相位');
+      } else if (!adapter.hasLoopClock && !plan.cycles[startBar - 1]?.startStage.some(s => s.iconId !== null)) {
+        reject('phase-missing', '空舞台起播需要游戏循环相位，请先在游戏中装载一个音色');
+      }
+    }
     this.deps.emitIssues(runId, execution.issues);
 
     if (plan.cycles.length === 0) {
@@ -105,6 +133,7 @@ export class CompositionRunner {
       return false;
     }
 
+    adapter.resyncStage();
     this.runId = runId;
     this.mode = mode;
     this.plan = plan;
@@ -132,14 +161,17 @@ export class CompositionRunner {
     this.deps.transport.setCompositionMode(mode);
 
     const legacy = planToLegacyProject(plan, composition);
-    const startBar = resolveStartBar(plan, startClipId);
     this.deps.log(
       'info',
       `开始${mode === 'loop' ? '循环试听' : mode === 'once' ? '试听' : '演奏'}：` +
         `${plan.cycles.length} 轮，从第 ${startBar} 轮（片段 ${startClipId ?? '首张'}）开始`,
     );
 
-    this.deps.transport.start(legacy, startBar, 'play', { loop: mode === 'loop' });
+    this.deps.transport.start(legacy, startBar, 'play', {
+      loop: mode === 'loop',
+      cycles: plan.cycles,
+      prepareAt: execution.prepareAt,
+    });
     return true;
   }
 
@@ -152,34 +184,44 @@ export class CompositionRunner {
       return;
     }
     this.deps.transport.stop();
-    this.deps.transport.setCursorProvider(null);
-    this.deps.transport.setCompositionMode(undefined);
-    // 受控舞台静音；衣服保留，便于再次试听
-    for (const slotIndex of this.footprint) {
-      this.deps.adapter.setMute(slotIndex, true);
-    }
-    this.restoreAutoBonus();
-    if (!silent) {
-      this.deps.log('info', `演奏已停止（runId=${this.runId}），受控舞台已静音`);
-    }
-    this.runId = null;
-    this.plan = null;
-    this.execution = null;
-    this.footprint.clear();
+    this.release();
+    if (!silent) this.deps.log('info', '已停止调度，正在清理舞台');
   }
 
-  /** Transport 播放结束时由 Agent 调用 */
+  fail(message: string): void {
+    if (!this.runId) return;
+    this.deps.emitIssues(this.runId, [{ severity: 'error', code: 'game-control', message }]);
+    this.deps.log('error', message);
+    this.deps.transport.fail();
+    this.release();
+  }
+
   onTransportFinish(reason: 'end' | 'synced'): void {
     if (this.runId === null) return;
-    this.deps.transport.setCursorProvider(null);
-    this.deps.transport.setCompositionMode(undefined);
-    this.restoreAutoBonus();
-    if (reason === 'end') {
-      this.deps.log('success', `片段演奏结束：共 ${this.plan?.cycles.length ?? 0} 轮`);
-    }
+    if (reason === 'end') this.deps.log('info', '已到达作品末尾');
+    this.release();
+  }
+
+  private release(): void {
+    const id = this.runId;
+    if (id === null) return;
+    const slots = this.footprint;
     this.runId = null;
     this.plan = null;
     this.execution = null;
+    this.deps.transport.setCursorProvider(null);
+    this.deps.transport.setCompositionMode(undefined);
+    this.restoreAutoBonus();
+    // 撤销排队动作后，再根据游戏实况清理。清理手势不能带已取消的 runId。
+    this.deps.cancelInputs(id, () => {
+      const adapter = this.deps.adapter;
+      adapter.resyncStage();
+      const stage = adapter.getTrackedStage();
+      for (const slot of stage) if (slot.solo) adapter.setSolo(slot.slotIndex, false);
+      for (const slot of slots) {
+        if (stage[slot]?.iconId != null) adapter.setMute(slot, true);
+      }
+    });
   }
 
   private restoreAutoBonus(): void {

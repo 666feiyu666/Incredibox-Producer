@@ -235,6 +235,10 @@ export interface LogEntry {
 export interface GuestInfo {
   online: boolean;
   adapterKind: AdapterKind;
+  /** 游戏当前版本号（1–9）、版本定义的循环时长（秒）和舞台可操作状态 */
+  gameVersion?: number;
+  gameLoopSec?: number;
+  gameReady?: boolean;
   clockSource: ClockSource;
   hasLoopClock: boolean;
   playing: boolean;

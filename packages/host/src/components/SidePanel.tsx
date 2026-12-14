@@ -287,7 +287,7 @@ export function Settings({
             <option value="auto">auto（自动）</option>
             <option value="sim">sim（模拟器）</option>
             <option value="api">api（游戏高层 API）</option>
-            <option value="dom">dom（纯 DOM 拖拽）</option>
+            <option value="dom">dom（Steam 真机）</option>
           </Select>
         </Field>
         <Field label="自动接 bonus" hint="按钮跳起时自动点">
@@ -321,7 +321,7 @@ export function Settings({
           <Field label="槽位">
             <TextInput
               value={options.domProfile?.slotSelector ?? ''}
-              placeholder="[data-slot]"
+              placeholder=".polo[data-polo-id]"
               onChange={(e) =>
                 onOptions({ domProfile: { ...(options.domProfile ?? {}), slotSelector: e.target.value || undefined } })
               }
@@ -331,7 +331,7 @@ export function Settings({
           <Field label="音色">
             <TextInput
               value={options.domProfile?.iconSelector ?? ''}
-              placeholder="[data-icon]"
+              placeholder="[data-picto-num]"
               onChange={(e) =>
                 onOptions({ domProfile: { ...(options.domProfile ?? {}), iconSelector: e.target.value || undefined } })
               }

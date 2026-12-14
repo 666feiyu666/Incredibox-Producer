@@ -256,9 +256,7 @@ describe('旧事件管线桥接', () => {
     expect(muteSlot0Tail.beat).toBeCloseTo(7, 6);
     // u=1000 不生成「下一轮之前解除静音」的独立事件
     expect(legacy.events.some((e) => e.beat >= 9)).toBe(false);
-    // 清空是队列机制：第 4 轮（C）的空位清空在上一轮尾部提前排队
-    const preQueuedClear = legacy.events.find((e) => e.action === 'CLEAR' && e.slotIndex === 2 && e.bar === 3)!;
-    expect(preQueuedClear.beat).toBeCloseTo(8, 6);
+    expect(legacy.events.find(e => e.action === 'CLEAR' && e.slotIndex === 2)).toMatchObject({ bar: 4, beat: 1 });
   });
 });
 
@@ -358,5 +356,36 @@ describe('独奏编译', () => {
     const actions = legacy.events.map((e) => e.action);
     expect(actions).toContain('SOLO');
     expect(actions).toContain('UNSOLO');
+  });
+});
+
+describe('Steam 循环边界', () => {
+  it('最后八分之一内的静音事件保留精确位置', () => {
+    const p = clipWith([[0, 0]], { mutes: { 0: [{ start: 975, end: 1000 }] } });
+    const project = composition([p]);
+    const events = planToLegacyProject(compileComposition(project), project).events;
+    expect(events.find(e => e.action === 'MUTE')?.beat).toBeCloseTo(8.8);
+  });
+
+  it('提前量受静音尾段限制，保留尾音', () => {
+    const p = clipWith([[0, 0]], { id: 'p', mutes: { 0: [{ start: 900, end: 1000 }] } });
+    const q = clipWith([[0, 3]], { id: 'q' });
+    const plan = compileComposition(composition([p, q]));
+    expect(planExecution(plan).blocking).toBe(false);
+    expect(planExecution(plan).prepareAt.get(1)).toBe(900);
+    expect(planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { equipLeadBeats: 0.25 }).blocking).toBe(true);
+    expect(planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { startCycle: 1 }).blocking).toBe(false);
+  });
+
+  it('直接搬移仍被占用的图标及超过串行预算的换装应阻塞', () => {
+    const p = clipWith([[0, 0], [1, 1]], { id: 'p', mutes: {
+      0: [{ start: 750, end: 1000 }], 1: [{ start: 750, end: 1000 }],
+    } });
+    const q = clipWith([[2, 0]], { id: 'q' });
+    const r = clipWith([[0, 2], [1, 3]], { id: 'r' });
+    expect(planExecution(compileComposition(composition([p, q]))).transitions)
+      .toContainEqual(expect.objectContaining({ kind: 'reuse', ok: false }));
+    expect(planExecution(compileComposition(composition([p, r], 5.3333))).blocking).toBe(false);
+    expect(planExecution(compileComposition(composition([p, r], 4))).blocking).toBe(true);
   });
 });

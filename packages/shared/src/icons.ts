@@ -76,27 +76,26 @@ export function iconDisplayLabel(iconId: number | null | undefined): string {
 export interface VersionPreset {
   id: string;
   label: string;
-  bpm: number;
   beatsPerBar: number;
 }
 
-/**
- * 曲目版本预设。Steam 版 Incredibox 各曲目的 BPM / 单循环拍数不同，
- * 这里给出可直接使用的默认值；真实循环时长仍由 Guest 的 AudioContext hook 实测，
- * 若实测与预设不一致以实测为准（可在校准面板手动覆盖）。
- */
+/** 版本名与编号按官方列表 https://www.incredibox.com/app ，拍数仅用于编辑器刻度。 */
 export const VERSION_PRESETS: VersionPreset[] = [
-  { id: 'V1_Alpha', label: 'V1 Alpha', bpm: 120, beatsPerBar: 8 },
-  { id: 'V2_LittleMiss', label: 'V2 Little Miss', bpm: 110, beatsPerBar: 8 },
-  { id: 'V3_Sunrise', label: 'V3 Sunrise', bpm: 125, beatsPerBar: 8 },
-  { id: 'V4_TheLove', label: 'V4 The Love', bpm: 116, beatsPerBar: 8 },
-  { id: 'V5_Brazil', label: 'V5 Brazil', bpm: 128, beatsPerBar: 8 },
-  { id: 'V6_Dystopia', label: 'V6 Dystopia', bpm: 122, beatsPerBar: 8 },
-  { id: 'V7_Colors', label: 'V7 Colors', bpm: 118, beatsPerBar: 8 },
-  { id: 'V8_Barbados', label: 'V8 Barbados', bpm: 124, beatsPerBar: 8 },
-  { id: 'V9_WeLikeToParty', label: 'V9 We Like to Party', bpm: 126, beatsPerBar: 16 },
-  { id: 'SIM_Test', label: '模拟器测试曲目', bpm: 120, beatsPerBar: 8 },
+  { id: 'V1_Alpha', label: 'V1 Alpha', beatsPerBar: 8 },
+  { id: 'V2_LittleMiss', label: 'V2 Little Miss', beatsPerBar: 8 },
+  { id: 'V3_Sunrise', label: 'V3 Sunrise', beatsPerBar: 8 },
+  { id: 'V4_TheLove', label: 'V4 The Love', beatsPerBar: 8 },
+  { id: 'V5_Brazil', label: 'V5 Brazil', beatsPerBar: 8 },
+  { id: 'V6_Alive', label: 'V6 Alive', beatsPerBar: 8 },
+  { id: 'V7_Jeevan', label: 'V7 Jeevan', beatsPerBar: 8 },
+  { id: 'V8_Dystopia', label: 'V8 Dystopia', beatsPerBar: 8 },
+  { id: 'V9_Wekiddy', label: 'V9 Wekiddy', beatsPerBar: 16 },
+  { id: 'SIM_Test', label: '模拟器测试曲目', beatsPerBar: 8 },
 ];
+
+export function gameVersionPreset(version: number): VersionPreset | undefined {
+  return VERSION_PRESETS.find((preset) => preset.id.startsWith(`V${version}_`));
+}
 
 /**
  * 一个循环的拍数基准：编辑时间轴把「1 循环 = 1 小节」划分为 `beatsPerBar` 拍。

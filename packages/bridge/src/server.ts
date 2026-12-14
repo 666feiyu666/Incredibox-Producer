@@ -104,14 +104,20 @@ async function executeInputs(runId: string, batchId: number, ops: InputOp[]): Pr
   });
 }
 
+let switching = false;
+
 async function handleHostCommand(command: HostCommand, socket: WebSocket): Promise<void> {
   switch (command.type) {
     case 'version:select': {
       const base = { versionId: command.versionId, versionIndex: command.versionIndex };
-      hub.broadcast({ type: 'version', state: { ...base, phase: 'selecting' } });
+      if (switching || ['validating', 'preparing', 'waitingBoundary', 'playing', 'stopping'].includes(hub.snapshot.lastTick?.mode ?? '')) {
+        socket.send(JSON.stringify({ type: 'version', state: { ...base, phase: 'error', message: '请先结束当前演奏或版本切换' } }));
+        return;
+      }
+      switching = true;
       const result = await cdp.selectVersion(command.versionIndex, command.versionId, (state) => {
         hub.broadcast({ type: 'version', state: { ...base, ...state } });
-      });
+      }).finally(() => { switching = false; });
       hub.broadcast({
         type: 'version',
         state: {
@@ -146,6 +152,11 @@ async function handleHostCommand(command: HostCommand, socket: WebSocket): Promi
       await forward(command);
       return;
     case 'composition:play':
+      if (switching) {
+        socket.send(JSON.stringify({ type: 'issues', scope: 'composition', runId: command.runId,
+          issues: [{ severity: 'error', code: 'switching', message: '版本切换中，请稍后再试' }] }));
+        return;
+      }
       // Bridge 保存一份可恢复的草稿；重连后不会自动恢复未确认的演奏
       hub.setComposition(command.composition);
       if (command.options) hub.setOptions(command.options);
@@ -263,13 +274,11 @@ const server = createServer(async (req, res) => {
     }
     // 真实鼠标事件：合成 DOM 事件被框架忽略时用它点界面 / 拖音色图标
     const result =
-      parsed.kind === 'touch' && parsed.from && parsed.to
-        ? await cdp.touchDrag(parsed.from, parsed.to, parsed.steps ?? 14, parsed.holdMs ?? 0)
-        : parsed.kind === 'drag' && parsed.from && parsed.to
+      parsed.kind === 'drag' && parsed.from && parsed.to
           ? await cdp.drag(parsed.from, parsed.to, parsed.steps ?? 12, parsed.holdMs ?? 0)
           : typeof parsed.x === 'number' && typeof parsed.y === 'number'
             ? await cdp.click(parsed.x, parsed.y)
-            : { ok: false, error: '需要 {kind:"click",x,y} / {kind:"drag"|"touch",from,to}' };
+            : { ok: false, error: '需要 {kind:"click",x,y} / {kind:"drag",from,to}' };
     res.writeHead(result.ok ? 200 : 500, { 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(result));
     return;

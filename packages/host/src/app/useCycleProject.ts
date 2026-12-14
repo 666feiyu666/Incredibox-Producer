@@ -199,7 +199,7 @@ export interface CycleProjectStore {
   /** 采用实测/手填的循环时长（保留区间相对位置） */
   adoptDuration: (durationSec: number, source?: 'measured' | 'manual') => void;
   /** 项目库操作 */
-  createProject: () => void;
+  createProject: (gameVersionId?: string) => void;
   openProject: (projectId: string) => void;
   deleteProject: (projectId: string) => ActionResult;
   duplicateProject: (projectId: string) => void;
@@ -1190,14 +1190,15 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   );
 
   // ---- 项目库操作 ----
-  const createProject = useCallback(() => {
+  const createProject = useCallback((gameVersionId?: string) => {
     const library = draftRef.current.library;
     const current = getCurrentProject(library);
+    const versionId = gameVersionId ?? current?.composition.versionId ?? 'SIM_Test';
     const { library: next } = addProject(
       library,
       emptyComposition({
-        versionId: current?.composition.versionId ?? 'SIM_Test',
-        ...(current ? { timing: current.composition.timing } : {}),
+        versionId,
+        ...(current?.composition.versionId === versionId ? { timing: current.composition.timing } : {}),
       }),
     );
     applyStack(stackFor(next, '新建项目'));
