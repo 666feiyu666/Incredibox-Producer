@@ -129,6 +129,36 @@ it('选中后续片段时整曲播放仍从首轮开始', () => {
   expect(send.mock.calls[0]!.at(0)).not.toHaveProperty('startClipId');
 });
 
+it('概览按轮展开，点击重复轮只切换编辑对象', () => {
+  const first = emptyClip('前段');
+  const last = emptyClip('尾段');
+  last.repeat = 2;
+  store.project.clips = [first, last];
+  render();
+  const map = container.querySelectorAll<HTMLButtonElement>('[aria-label="全曲概览"] button');
+  expect(map).toHaveLength(3);
+  act(() => map[2]!.click());
+  expect(container.querySelector<HTMLInputElement>('[aria-label="片段名称"]')?.value).toBe('尾段');
+  expect(store.update).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('精确显示轮尾区间，检查数值不回写，换片段不保留上一个选区', () => {
+  const clip = emptyClip('转场');
+  Object.assign(clip.slots[0]!, { mode: 'set', iconId: 0, muteRanges: [{ start: 0, end: 960 }] });
+  store.project.clips = [clip, emptyClip('下一段')];
+  render();
+  const range = container.querySelector<HTMLElement>('[role="button"][aria-label^="静音"]')!;
+  act(() => { range.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  const end = container.querySelectorAll<HTMLInputElement>('.range-edit input')[1]!;
+  expect(end.value).toBe('7.68');
+  act(() => { end.focus(); end.blur(); });
+  expect(store.update).not.toHaveBeenCalled();
+  act(() => button('下一段').click());
+  expect(container.querySelector('.range-edit input')).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('明确提示清空舞台，用户点击后才请求切换，切换期间锁定播放和重复请求', () => {
   const target = { versionId: 'V8_Dystopia', versionIndex: 7 };
   store.project.versionId = target.versionId;

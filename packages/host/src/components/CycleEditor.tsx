@@ -1,12 +1,14 @@
-import { useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useMemo, useRef, useState } from 'react';
 import {
   CYCLE_UNITS,
+  SLOT_COUNT,
+  type CyclePlan,
   ICONS,
   beatToUnits,
   formatSec,
   iconDisplayLabel,
-  iconMeta,
   normalizeRanges,
+  normalizeSoloRanges,
   slotOf,
   unitsToBeat,
   type CycleClip,
@@ -15,8 +17,9 @@ import {
   type SoloRange,
   type ValidationIssue,
 } from '@ic/shared';
-import { Badge, Button, Panel, Select, cx } from './ui.tsx';
-import { ClipMetaLine } from './Arrangement.tsx';
+import { Button, Select, cx } from './ui.tsx';
+import { Glyph } from './Glyph.tsx';
+import { trackColor } from './Arrangement.tsx';
 
 export type EditorTool = 'select' | 'mute' | 'solo';
 
@@ -34,6 +37,8 @@ interface DragState {
 
 export interface CycleEditorProps {
   clip: CycleClip;
+  cycle?: CyclePlan;
+  progress?: number | null;
   durationSec: number | null;
   /** 时间轴拍数基准：1 循环 = beatsPerCycle 拍（版本预设） */
   beatsPerCycle: number;
@@ -44,23 +49,23 @@ export interface CycleEditorProps {
   /** 槽位三态：沿用上一轮 / 指定音色（加入或替换）/ 撤下 */
   onSetSlotMode: (slotIndex: number, mode: CycleSlotMode, iconId?: number | null) => void;
   onSetMutes: (slotIndex: number, ranges: CycleRange[]) => void;
-  onSetSolo: (ranges: SoloRange[]) => void;
+  onSetSolo: (ranges: SoloRange[]) => boolean;
   onToggleBonus: (bonus: boolean) => void;
   issues: ValidationIssue[];
 }
-
-const LANE_HEIGHT = 'h-8';
 
 function clampUnit(unit: number): number {
   return Math.max(0, Math.min(CYCLE_UNITS, Math.round(unit)));
 }
 
 function formatBeat(beat: number): string {
-  return `${Math.round(beat * 4) / 4}`;
+  return `${Number(beat.toFixed(4))}`;
 }
 
 export function CycleEditor({
   clip,
+  cycle,
+  progress,
   durationSec,
   beatsPerCycle,
   snap,
@@ -73,7 +78,9 @@ export function CycleEditor({
   onToggleBonus,
   issues,
 }: CycleEditorProps) {
-  const [selectedSlot, setSelectedSlot] = useState(0);
+  const [selectedSlot, setSelectedSlot] = useState(() => clip.soloRanges[0]?.slotIndex
+    ?? cycle?.startStage.find(s => s.audible)?.slotIndex
+    ?? cycle?.startStage.find(s => s.iconId !== null)?.slotIndex ?? 0);
   const [selection, setSelection] = useState<{ target: 'mute' | 'solo'; slotIndex: number; index: number } | null>(
     null,
   );
@@ -82,13 +89,15 @@ export function CycleEditor({
   const soloLane = useRef<HTMLDivElement | null>(null);
   const slotLanes = useRef<Map<number, HTMLDivElement | null>>(new Map());
 
-  // 吸附步长 = 1 拍（时间轴按拍定位，不依赖循环时长校准）
-  const snapStep = Math.max(1, Math.round(CYCLE_UNITS / beatsPerCycle));
-
-  const snapUnit = (unit: number): number => {
-    if (!snap) return clampUnit(unit);
-    return clampUnit(Math.round(unit / snapStep) * snapStep);
+  const chooseSlot = (slotIndex: number) => {
+    setSelectedSlot(slotIndex);
+    setSelection(null);
+    setHint(null);
   };
+
+  const snapUnit = (unit: number) => snap
+    ? beatToUnits(Math.round(unitsToBeat(unit, beatsPerCycle)), beatsPerCycle)
+    : clampUnit(unit);
 
   const unitFromPointer = (event: React.PointerEvent<HTMLDivElement>, el: HTMLDivElement | null): number => {
     if (!el) return 0;
@@ -98,6 +107,7 @@ export function CycleEditor({
   };
 
   const previewRange = (state: DragState): CycleRange | null => {
+    if (state.anchor === state.unit) return state.original;
     if (state.mode === 'create') {
       const start = Math.min(state.anchor, state.unit);
       const end = Math.max(state.anchor, state.unit);
@@ -119,14 +129,18 @@ export function CycleEditor({
     return { start: state.original.start, end: Math.min(CYCLE_UNITS, end) };
   };
 
-  const finishDrag = () => {
-    if (!drag) return;
+  const finishDrag = (drag: DragState) => {
+    if (drag.anchor === drag.unit) {
+      setDrag(null);
+      return;
+    }
     const range = previewRange(drag);
     if (!range) {
       setDrag(null);
       setHint('区间过短：拖动至少跨过一拍');
       return;
     }
+    setSelection(null);
     if (drag.target === 'mute') {
       const slot = slotOf(clip, drag.slotIndex);
       if (!slot || slot.mode === 'clear') {
@@ -136,12 +150,9 @@ export function CycleEditor({
       }
       const kept = slot.muteRanges.filter((_, i) => i !== drag.index);
       onSetMutes(drag.slotIndex, [...kept, range]);
-      if (drag.mode === 'create') {
-        setSelection(null);
-      }
     } else {
       const kept = clip.soloRanges.filter((_, i) => i !== drag.index);
-      const slotIndex = clip.soloRanges[drag.index]?.slotIndex ?? selectedSlot;
+      const slotIndex = drag.slotIndex;
       onSetSolo([...kept, { ...range, slotIndex }]);
     }
     setDrag(null);
@@ -160,7 +171,7 @@ export function CycleEditor({
     if (!drag || drag.target !== 'solo') return clip.soloRanges;
     const preview = previewRange(drag);
     const kept = clip.soloRanges.filter((_, i) => i !== drag.index);
-    const slotIndex = clip.soloRanges[drag.index]?.slotIndex ?? selectedSlot;
+    const slotIndex = drag.slotIndex;
     return preview ? [...kept, { ...preview, slotIndex }] : kept;
   };
 
@@ -176,7 +187,7 @@ export function CycleEditor({
   const commitBeats = (edge: 'start' | 'end', raw: string) => {
     if (!selection || !selectedRange) return;
     const value = Number(raw);
-    if (!Number.isFinite(value) || value < 0 || value > beatsPerCycle) {
+    if (!raw.trim() || !Number.isFinite(value) || value < 0 || value > beatsPerCycle) {
       setHint(`拍数必须在 0–${beatsPerCycle} 拍之间`);
       return;
     }
@@ -198,13 +209,16 @@ export function CycleEditor({
     if (selection.target === 'mute') {
       const slot = slotOf(clip, selection.slotIndex);
       if (!slot) return;
-      onSetMutes(
-        selection.slotIndex,
-        slot.muteRanges.map((range, i) => (i === selection.index ? next : range)),
-      );
+      const ranges = normalizeRanges(slot.muteRanges.map((r, i) => i === selection.index ? next : r));
+      onSetMutes(selection.slotIndex, ranges);
+      setSelection({ ...selection, index: ranges.findIndex(r => r.start <= next.start && r.end >= next.end) });
       return;
     }
-    onSetSolo(clip.soloRanges.map((range, i) => (i === selection.index ? { ...next, slotIndex: range.slotIndex } : range)));
+    const ranges = normalizeSoloRanges(clip.soloRanges.map((r, i) => i === selection.index ? { ...r, ...next } : r));
+    if (onSetSolo(ranges) !== false) {
+      setSelection({ ...selection, index: ranges.findIndex(r => r.slotIndex === selection.slotIndex &&
+        r.start <= next.start && r.end >= next.end) });
+    }
   };
 
   const deleteSelected = () => {
@@ -219,11 +233,6 @@ export function CycleEditor({
     } else {
       onSetSolo(clip.soloRanges.filter((_, i) => i !== selection.index));
     }
-    setSelection(null);
-  };
-
-  const removeSolo = (index: number) => {
-    onSetSolo(clip.soloRanges.filter((_, i) => i !== index));
     setSelection(null);
   };
 
@@ -258,23 +267,17 @@ export function CycleEditor({
   const beats = Array.from({ length: beatsPerCycle + 1 }, (_, i) => i);
 
   const startDragOnLane = (target: 'mute' | 'solo', slotIndex: number) => (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !event.isPrimary) return;
     event.stopPropagation();
+    chooseSlot(slotIndex);
+    if (tool !== target) return;
+    if (cycle?.startStage[slotIndex]?.iconId === null) {
+      setHint('请先为这个角色选择音色');
+      return;
+    }
     const el = event.currentTarget;
     el.setPointerCapture(event.pointerId);
     const unit = unitFromPointer(event, el);
-    // 普通单击 / 工具不匹配只选择，绝不顺带创建区间（editor.md「编辑操作」）
-    if (tool !== target) {
-      setSelectedSlot(slotIndex);
-      return;
-    }
-    if (target === 'solo') {
-      setSelectedSlot(slotIndex);
-      const slot = slotOf(clip, slotIndex);
-      if (!slot || slot.mode === 'clear') {
-        setHint('独奏需要先给该槽位加入音色（或设为沿用）');
-        return;
-      }
-    }
     setDrag({ target, mode: 'create', slotIndex, index: -1, anchor: unit, unit, original: null });
   };
 
@@ -286,7 +289,10 @@ export function CycleEditor({
       const range =
         target === 'mute' ? slotOf(clip, slotIndex)?.muteRanges[index] : clip.soloRanges[index];
       if (!range) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
+      if (!el || event.button !== 0 || !event.isPrimary) return;
+      // 捕获在稳定的轨道上，区间预览合并、拆分时仍能收到 pointerup。
+      el.setPointerCapture(event.pointerId);
+      setHint(null);
       setSelection({ target, slotIndex, index });
       setSelectedSlot(slotIndex);
       setDrag({
@@ -310,307 +316,162 @@ export function CycleEditor({
   const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!drag) return;
     event.stopPropagation();
-    finishDrag();
+    const el = drag.target === 'mute' ? slotLanes.current.get(drag.slotIndex) : soloLane.current;
+    finishDrag({ ...drag, unit: unitFromPointer(event, el ?? null) });
   };
 
   const slotIssues = (slotIndex: number) => issues.filter((i) => i.slotIndex === slotIndex);
 
+  const rangeBlock = (target: 'mute' | 'solo', slotIndex: number, range: CycleRange, index: number) => {
+    const selected = selection?.target === target && selection.slotIndex === slotIndex && selection.index === index;
+    const label = `${target === 'mute' ? '静音' : '独奏'} · 角色 ${slotIndex + 1} · ${formatRangeLabel(range, beatsPerCycle, durationSec)}`;
+    return (
+      <div key={index} role="button" tabIndex={0} title={label} aria-label={label} aria-pressed={selected}
+        className={cx('interval', target, selected && 'is-selected')}
+        style={{ left: `${range.start / 10}%`, width: `${(range.end - range.start) / 10}%` }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setSelection({ target, slotIndex, index });
+            setSelectedSlot(slotIndex);
+          }
+        }}
+        onPointerDown={event => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          const x = event.clientX - rect.left;
+          const edge = Math.min(9, rect.width / 4);
+          startDragOnRange(target, slotIndex, index, x < edge ? 'start' : x > rect.width - edge ? 'end' : 'move')(event);
+        }}>
+        <span>{target === 'mute' ? '静音' : `独奏 · ${slotIndex + 1}`}</span>
+      </div>
+    );
+  };
+
+  const ruler = <div className="ruler">
+    {beats.map(beat => (
+      <span key={beat} style={{ left: `${beat / beatsPerCycle * 100}%` }}
+        title={durationSec === null ? undefined : `${(beat / beatsPerCycle * durationSec).toFixed(3)}s`}>
+        {beat}
+      </span>
+    ))}
+  </div>;
+  const tools = [
+    { id: 'select', label: '选择' }, { id: 'mute', label: '静音' }, { id: 'solo', label: '独奏' },
+  ] as const;
+  const pointerEvents = {
+    onPointerMove: moveDrag, onPointerUp: endDrag, onPointerCancel: () => setDrag(null),
+  };
+  const playhead = progress !== null && progress !== undefined &&
+    <i className="playhead" style={{ left: `${progress * 100}%` }} />;
+  const dragging = drag && previewRange(drag);
+
   return (
-    <Panel
-      title={
-        <span className="flex items-center gap-2">
-          编辑「{clip.name || '未命名'}」
-          <Badge tone="slate">× {clip.repeat} 轮</Badge>
-        </span>
-      }
-      actions={
-        <span className="flex items-center gap-1.5">
-          <span className="text-[10px] text-slate-600">工具</span>
-          {(
-            [
-              { id: 'select', label: '选择' },
-              { id: 'mute', label: '静音' },
-              { id: 'solo', label: '独奏' },
-            ] as Array<{ id: EditorTool; label: string }>
-          ).map((item) => (
-            <Button
-              key={item.id}
-              variant={tool === item.id ? 'active' : 'default'}
-              className="px-2 py-1 text-[11px]"
-              onClick={() => onTool(item.id)}
-            >
-              {item.label}
+    <section className="cycle-editor" aria-label="片段时间轴">
+      <div className="tool-row">
+        <div className="tool-switch" role="group" aria-label="区间工具">
+          {tools.map(({ id, label }) => (
+            <Button key={id} aria-pressed={tool === id} variant={tool === id ? 'active' : 'ghost'}
+              onClick={() => { onTool(id); setSelection(null); setHint(null); }}>
+              <Glyph name={id} />{label}
             </Button>
           ))}
-          <Button variant={snap ? 'active' : 'default'} className="px-2 py-1 text-[11px]" onClick={onToggleSnap}>
-            吸附 {snap ? '1 拍' : '关'}
-          </Button>
-          <Button
-            variant={clip.bonus ? 'active' : 'default'}
-            className="px-2 py-1 text-[11px]"
-            title="该片段播完后触发游戏 bonus（如 Santa）"
-            onClick={() => onToggleBonus(!clip.bonus)}
-          >
-            Bonus
-          </Button>
-        </span>
-      }
-      bodyClassName="overflow-y-auto"
-    >
-      <div className="px-2.5 pt-2">
-        <ClipMetaLine clip={clip} durationSec={durationSec} />
-      </div>
-
-      {/* 时间标尺（拍） */}
-      <div className="mt-1 flex items-end gap-2 px-2.5 pb-1">
-        <div className="w-[196px] shrink-0 text-[10px] text-slate-600">角色 / 音色</div>
-        <div className="relative h-4 flex-1">
-          {beats.map((beat) => (
-            <span
-              key={beat}
-              className="absolute top-0 -translate-x-1/2 text-[9.5px] text-slate-600"
-              style={{ left: `${(beat / beatsPerCycle) * 100}%` }}
-              title={`第 ${beat} 拍${durationSec !== null ? `（${((beat / beatsPerCycle) * durationSec).toFixed(2)}s）` : ''}`}
-            >
-              {beat === 0 ? '0' : beat === beatsPerCycle ? `${beat}拍` : beat}
-            </span>
-          ))}
         </div>
+        <Button variant="ghost" className="snap" aria-pressed={snap} onClick={onToggleSnap}>
+          <Glyph name="snap" />吸附 {snap ? '1 拍' : '关'}
+        </Button>
+        <span className="tool-meta">{beatsPerCycle} 拍{durationSec !== null && ` · ${durationSec.toFixed(2)} 秒`}</span>
+        <Button variant={clip.bonus ? 'active' : 'ghost'} aria-pressed={!!clip.bonus} className="bonus"
+          title="在本轮尾部请求游戏播放 Bonus" onClick={() => onToggleBonus(!clip.bonus)}>
+          <Glyph name="bonus" />Bonus
+        </Button>
       </div>
-
-      <div className="space-y-1 px-2.5 pb-2">
-        {Array.from({ length: 7 }, (_, slotIndex) => {
+      <div className="tracks" style={{ '--step': `${100 / beatsPerCycle}%` } as CSSProperties}>
+        <div className="track ruler-row">
+          <div className="track-head"><span>角色 / 音色</span><span>整轮</span></div>
+          {ruler}
+        </div>
+        {Array.from({ length: SLOT_COUNT }, (_, slotIndex) => {
           const slot = slotOf(clip, slotIndex);
-          const iconId = slot?.iconId ?? null;
+          const iconId = cycle?.startStage[slotIndex]?.iconId ?? slot?.iconId ?? null;
           const ranges = mutedRangesFor(slotIndex);
-          const isSelected = selectedSlot === slotIndex;
-          const errors = slotIssues(slotIndex).filter((i) => i.severity === 'error').length;
-          return (
-            <div
-              key={slotIndex}
-              className={cx(
-                'flex items-center gap-2 rounded-lg border px-1.5 py-1',
-                isSelected ? 'border-cyan-600/50 bg-cyan-500/5' : 'border-transparent',
-              )}
-            >
-              <div className="flex w-[196px] shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedSlot(slotIndex)}
-                  className={cx(
-                    'w-4 shrink-0 text-left text-[10px]',
-                    isSelected ? 'text-cyan-300' : 'text-slate-500',
-                  )}
-                  title={`选择槽位 ${slotIndex + 1}`}
-                >
-                  {slotIndex + 1}
-                </button>
-                <span
-                  className="h-3 w-1.5 shrink-0 rounded-sm"
-                  style={{
-                    background:
-                      slot?.mode === 'hold' ? '#0ea5e9' : iconId === null ? '#1e293b' : iconMeta(iconId)?.color,
-                  }}
-                />
-                <Select
-                  className="w-[132px] px-1 py-0.5 text-[10.5px]"
-                  value={slot?.mode === 'set' && iconId !== null ? String(iconId) : slot?.mode === 'hold' ? '__hold' : ''}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (value === '__hold') onSetSlotMode(slotIndex, 'hold');
-                    else if (value === '') onSetSlotMode(slotIndex, 'clear');
-                    else onSetSlotMode(slotIndex, 'set', Number(value));
-                  }}
-                >
-                  <option value="__hold">沿用（不换）</option>
-                  <option value="">撤下</option>
-                  {ICONS.map((icon) => (
-                    <option key={icon.id} value={icon.id}>
-                      {iconDisplayLabel(icon.id)}
-                    </option>
-                  ))}
-                </Select>
-                <button
-                  type="button"
-                  onClick={() => toggleWholeMute(slotIndex)}
-                  className={cx(
-                    'shrink-0 rounded px-1 text-[9px]',
-                    slot?.mode === 'clear' ? 'text-slate-600' : 'text-slate-400 hover:text-slate-200',
-                  )}
-                  title="整轮静音 / 取消整轮静音"
-                >
-                  整轮静音
-                </button>
-                {errors > 0 && <Badge tone="rose">!</Badge>}
-              </div>
-
-              <div
-                ref={(el) => {
-                  slotLanes.current.set(slotIndex, el);
-                }}
-                onPointerDown={startDragOnLane('mute', slotIndex)}
-                onPointerMove={drag?.target === 'mute' && drag.slotIndex === slotIndex ? moveDrag : undefined}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                className={cx(
-                  'relative flex-1 cursor-crosshair overflow-hidden rounded',
-                  LANE_HEIGHT,
-                  slot?.mode === 'clear'
-                    ? 'bg-slate-950/40'
-                    : slot?.mode === 'hold'
-                      ? 'bg-sky-950/40'
-                      : 'bg-slate-800/60',
-                )}
-              >
-                {(slot?.mode === 'hold' || iconId !== null) && (
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[9px] text-slate-500">
-                    {slot?.mode === 'hold' ? '沿用上一轮' : iconDisplayLabel(iconId)}
-                  </div>
-                )}
-                {ranges.map((range, index) => (
-                  <div
-                    key={`${range.start}-${range.end}-${index}`}
-                    onPointerDown={(event) => {
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      const offset = (event.clientX - rect.left) / Math.max(1, rect.width);
-                      const mode = offset < 0.22 ? 'start' : offset > 0.78 ? 'end' : 'move';
-                      startDragOnRange('mute', slotIndex, index, mode)(event);
-                    }}
-                    onPointerMove={moveDrag}
-                    onPointerUp={endDrag}
-                    onPointerCancel={endDrag}
-                    className={cx(
-                      'absolute top-0 z-10 cursor-grab border border-rose-500/60 bg-rose-600/50',
-                      LANE_HEIGHT,
-                      selection?.target === 'mute' &&
-                        selection.slotIndex === slotIndex &&
-                        selection.index === index &&
-                        'ring-1 ring-rose-300',
-                    )}
-                    style={{
-                      left: `${(range.start / CYCLE_UNITS) * 100}%`,
-                      width: `${((range.end - range.start) / CYCLE_UNITS) * 100}%`,
-                    }}
-                    title={`静音 ${formatRangeLabel(range, beatsPerCycle, durationSec)}`}
-                  >
-                    <span className="pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-rose-300/60" />
-                    <span className="pointer-events-none absolute inset-y-0 right-0 w-1.5 bg-rose-300/60" />
-                  </div>
-                ))}
-              </div>
+          const errors = slotIssues(slotIndex).filter(i => i.severity === 'error');
+          const selected = selectedSlot === slotIndex;
+          const wholeMute = ranges.some(r => r.start === 0 && r.end === CYCLE_UNITS);
+          const wholeSolo = clip.soloRanges.some(r => r.slotIndex === slotIndex && r.start === 0 && r.end === CYCLE_UNITS);
+          const slotNumber = slotIndex + 1;
+          return <div key={slotIndex} className={cx('track', selected && 'is-selected', iconId === null && 'is-empty')}
+            style={{ '--ink': trackColor(iconId) } as CSSProperties}>
+            <div className="track-head">
+              <button type="button" className="slot-number" aria-label={`选择角色 ${slotNumber}`}
+                aria-pressed={selected} onClick={() => chooseSlot(slotIndex)}>{slotNumber}</button>
+              <Select aria-label={`角色 ${slotNumber} 音色`} onFocus={() => chooseSlot(slotIndex)}
+                value={slot?.mode === 'set' && iconId !== null ? String(iconId) : slot?.mode === 'hold' ? '__hold' : ''}
+                onChange={event => {
+                  const value = event.target.value;
+                  if (value === '__hold') onSetSlotMode(slotIndex, 'hold');
+                  else if (value === '') onSetSlotMode(slotIndex, 'clear');
+                  else onSetSlotMode(slotIndex, 'set', Number(value));
+                }}>
+                <option value="__hold">沿用{slot?.mode === 'hold' && iconId !== null ? ` #${iconId}` : '上一轮'}</option>
+                <option value="">撤下</option>
+                {ICONS.map(icon => <option key={icon.id} value={icon.id}>{iconDisplayLabel(icon.id)}</option>)}
+              </Select>
+              {errors.length > 0 && <span className="track-error" title={errors[0]?.message}>!</span>}
+              <button type="button" className="quick mute" title="整轮静音 / 取消整轮静音"
+                aria-label={`角色 ${slotNumber} 整轮静音`} aria-pressed={wholeMute}
+                disabled={iconId === null} onClick={() => { chooseSlot(slotIndex); toggleWholeMute(slotIndex); }}>M</button>
+              <button type="button" className="quick solo" title="整轮独奏 / 取消整轮独奏"
+                aria-label={`角色 ${slotNumber} 整轮独奏`} aria-pressed={wholeSolo}
+                disabled={iconId === null} onClick={() => { chooseSlot(slotIndex); toggleWholeSolo(slotIndex); }}>S</button>
             </div>
-          );
+            <div className={cx('lane', tool === 'mute' && iconId !== null && 'draw')}
+              ref={el => { slotLanes.current.set(slotIndex, el); }}
+              onPointerDown={startDragOnLane('mute', slotIndex)} {...pointerEvents}>
+              {iconId !== null && !ranges.some(r => r.start < 160) && <span className="sound-name">{slot?.mode === 'hold' && '沿用 · '}{iconDisplayLabel(iconId)}</span>}
+              {ranges.map((r, i) => rangeBlock('mute', slotIndex, r, i))}
+              {playhead}
+            </div>
+          </div>;
         })}
-
-        {/* 独奏轨道 */}
-        <div className="mt-1.5 flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/40 px-1.5 py-1">
-          <div className="w-[196px] shrink-0 text-[10px] text-slate-400">
-            独奏（槽位 {selectedSlot + 1}）
-            {clip.soloRanges.length > 0 && <span className="ml-1 text-slate-600">· {clip.soloRanges.length} 段</span>}
+        <div className="track solo-track">
+          <div className="track-head"><Glyph name="solo" />独奏<span>角色 {selectedSlot + 1}</span></div>
+          <div className={cx('lane', tool === 'solo' && 'draw')} ref={soloLane}
+            onPointerDown={startDragOnLane('solo', selectedSlot)} {...pointerEvents}>
+            {soloRanges().map((r, i) => rangeBlock('solo', r.slotIndex, r, i))}
+            {playhead}
           </div>
-          <div
-            ref={soloLane}
-            onPointerDown={startDragOnLane('solo', selectedSlot)}
-            onPointerMove={drag?.target === 'solo' ? moveDrag : undefined}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-            className={cx('relative flex-1 cursor-crosshair overflow-hidden rounded bg-slate-800/40', LANE_HEIGHT)}
-          >
-            {soloRanges().map((range, index) => (
-              <div
-                key={`${range.start}-${range.end}-${range.slotIndex}-${index}`}
-                onPointerDown={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const offset = (event.clientX - rect.left) / Math.max(1, rect.width);
-                  const mode = offset < 0.22 ? 'start' : offset > 0.78 ? 'end' : 'move';
-                  startDragOnRange('solo', range.slotIndex, index, mode)(event);
-                }}
-                onPointerMove={moveDrag}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                className={cx(
-                  'absolute top-0 z-10 flex items-center justify-center border border-fuchsia-500/60 bg-fuchsia-500/30 text-[9px] text-fuchsia-100',
-                  LANE_HEIGHT,
-                  selection?.target === 'solo' && selection.index === index && 'ring-1 ring-fuchsia-300',
-                )}
-                style={{
-                  left: `${(range.start / CYCLE_UNITS) * 100}%`,
-                  width: `${((range.end - range.start) / CYCLE_UNITS) * 100}%`,
-                }}
-                title={`独奏槽位 ${range.slotIndex + 1} · ${formatRangeLabel(range, beatsPerCycle, durationSec)}`}
-              >
-                <span className="pointer-events-none truncate px-1">S{range.slotIndex + 1}</span>
-              </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => toggleWholeSolo(selectedSlot)}
-            className="shrink-0 rounded px-1 text-[10px] text-slate-400 hover:text-slate-200"
-            title="整轮独奏 / 取消整轮独奏"
-          >
-            整轮
-          </button>
-          {selection?.target === 'solo' && (
-            <Button variant="ghost" className="px-1 py-0.5 text-[10px]" onClick={() => removeSolo(selection.index)}>
-              删除
-            </Button>
-          )}
         </div>
       </div>
-
-      {/* 选区数值编辑（拍） */}
-      <div className="mx-2.5 mb-2.5 rounded-lg border border-slate-800 bg-slate-950/50 px-2 py-1.5 text-[10.5px] text-slate-400">
-        {selection && selectedRange ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span>{selection.target === 'mute' ? `静音 · 槽位 ${selection.slotIndex + 1}` : '独奏'} 选区</span>
-            <label className="flex items-center gap-1">
-              开始
-              <input
-                type="number"
-                step={0.25}
-                min={0}
-                max={beatsPerCycle}
-                defaultValue={Math.round(unitsToBeat(selectedRange.start, beatsPerCycle) * 4) / 4}
-                key={`start-${selection.target}-${selection.index}-${selectedRange.start}`}
-                onBlur={(event) => commitBeats('start', event.target.value)}
-                className="w-16 rounded border border-slate-700 bg-slate-950/70 px-1 py-0.5 text-right text-[10.5px] text-slate-100 focus:border-cyan-500 focus:outline-none"
-              />
-              拍
-            </label>
-            <label className="flex items-center gap-1">
-              结束
-              <input
-                type="number"
-                step={0.25}
-                min={0}
-                max={beatsPerCycle}
-                defaultValue={Math.round(unitsToBeat(selectedRange.end, beatsPerCycle) * 4) / 4}
-                key={`end-${selection.target}-${selection.index}-${selectedRange.end}`}
-                onBlur={(event) => commitBeats('end', event.target.value)}
-                className="w-16 rounded border border-slate-700 bg-slate-950/70 px-1 py-0.5 text-right text-[10.5px] text-slate-100 focus:border-cyan-500 focus:outline-none"
-              />
-              拍
-            </label>
-            <span className="text-slate-600">
-              = [{selectedRange.start}, {selectedRange.end}) / 1000
-            </span>
-            <Button variant="ghost" className="ml-auto px-1.5 py-0.5 text-[10px]" onClick={deleteSelected}>
-              删除选区
-            </Button>
-          </div>
-        ) : (
-          <span>
-            {tool === 'solo'
-              ? `独奏工具：在「独奏」轨道上拖出区间（目标 = 当前槽位 ${selectedSlot + 1}）`
-              : tool === 'mute'
-                ? '静音工具：在角色行上拖出区间；拖边缘调整，拖中间移动'
-                : '选择工具：点击区间查看/编辑数值（单击只选择，不会改动内容）'}
-          </span>
-        )}
-        {hint && <span className="ml-2 text-amber-400">{hint}</span>}
+      <div className="range-edit">
+        {dragging ?
+          <span>{formatRangeLabel(dragging, beatsPerCycle, durationSec)}</span> :
+          selection && selectedRange ? <>
+            <strong>角色 {selection.slotIndex + 1} · {selection.target === 'mute' ? '静音' : '独奏'}</strong>
+            {(['start', 'end'] as const).map(edge => {
+              const value = formatBeat(unitsToBeat(selectedRange[edge], beatsPerCycle));
+              return <label key={edge}>{edge === 'start' ? '开始' : '结束'}
+                <input type="number" step="any" min={0} max={beatsPerCycle} defaultValue={value}
+                  key={`${selection.slotIndex}-${selection.index}-${value}`}
+                  onBlur={event => {
+                    const input = event.currentTarget;
+                    if (input.value !== value) commitBeats(edge, input.value);
+                    input.value = value;
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape') e.currentTarget.value = value;
+                    if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+                  }} /> 拍
+              </label>;
+            })}
+            <Button variant="ghost" onClick={deleteSelected}><Glyph name="trash" />删除选区</Button>
+          </> :
+          !hint && <span>{tool === 'solo' ? `在独奏轨拖动，为角色 ${selectedSlot + 1} 添加独奏`
+            : tool === 'mute' ? '在角色轨道上拖动以添加静音，拖动区间边缘调整长度'
+              : '点击区间精确编辑，拖动中间移动，拖动两端缩放'}</span>}
+        {hint && <span role="status" className="text-amber-300">{hint}</span>}
+        <span className="range-key">M 整轮静音　 S 整轮独奏</span>
       </div>
-    </Panel>
+    </section>
   );
 }
 

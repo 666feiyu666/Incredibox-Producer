@@ -1,217 +1,158 @@
-import { useRef, useState } from 'react';
-import {
-  SLOT_COUNT,
-  clipSummary,
-  iconDisplayLabel,
-  totalCycleCount,
-  type CycleClip,
-  type CycleComposition,
-  type ValidationIssue,
-} from '@ic/shared';
-import { Badge, Button, NumberInput, Panel, cx } from './ui.tsx';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { CYCLE_UNITS, SLOT_COUNT, iconMeta, type CyclePlan, type CycleComposition, type ValidationIssue } from '@ic/shared';
+import { Glyph } from './Glyph.tsx';
+import { Button, cx } from './ui.tsx';
 
-export interface ArrangementProps {
+export function trackColor(id: number | null) {
+  const group = iconMeta(id)?.group;
+  return group ? `var(--${group})` : 'var(--empty)';
+}
+
+interface ArrangementProps {
   project: CycleComposition;
+  cycles: CyclePlan[];
   selectedClipId: string | null;
+  playingId?: string;
   issues: ValidationIssue[];
-  durationSec: number | null;
   onSelect: (clipId: string) => void;
   onAdd: () => void;
-  onDuplicate: (clipId: string) => void;
-  onDelete: (clipId: string) => void;
-  onRename: (clipId: string, name: string) => void;
-  onRepeat: (clipId: string, repeat: number) => void;
-  onExpand: (clipId: string) => void;
   onMove: (fromIndex: number, toIndex: number) => void;
 }
 
-function issueCountFor(issues: ValidationIssue[], clipId: string): { errors: number; warnings: number } {
-  let errors = 0;
-  let warnings = 0;
-  for (const issue of issues) {
-    if (issue.clipId !== clipId) continue;
-    if (issue.severity === 'error') errors += 1;
-    else warnings += 1;
-  }
-  return { errors, warnings };
-}
-
-/**
- * 单条横向卡片序列（editor.md「编辑操作」）：拖动改变顺序，点击只切换编辑对象，
- * 位置序号由排列派生、不保存为片段身份。
- */
-export function Arrangement({
-  project,
-  selectedClipId,
-  issues,
-  durationSec,
-  onSelect,
-  onAdd,
-  onDuplicate,
-  onDelete,
-  onRename,
-  onRepeat,
-  onExpand,
-  onMove,
-}: ArrangementProps) {
+export function Arrangement({ project, cycles, selectedClipId, playingId, issues, onSelect, onAdd, onMove }: ArrangementProps) {
   const dragIndex = useRef<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
-  const totalCycles = totalCycleCount(project);
+  const [filter, setFilter] = useState('');
+  const selected = useRef<HTMLButtonElement>(null);
+  const selectedIndex = project.clips.findIndex(c => c.id === selectedClipId);
+  const firstCycles = useMemo(() => new Map(cycles.filter(c => !c.occurrence.repeatIndex)
+    .map(c => [c.occurrence.clipId, c])), [cycles]);
+  const matches = project.clips.map((clip, index) => ({ clip, index })).filter(({ clip, index }) =>
+    `${String(index + 1).padStart(2, '0')} ${clip.name}`.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
+  useEffect(() => {
+    // 从概览跳转、复制或删除后，不让过滤条件遮住新选中的片段。
+    if (selectedClipId && !selected.current) setFilter('');
+  }, [selectedClipId]);
+  useEffect(() => {
+    selected.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [selectedClipId, selectedIndex, filter]);
 
   return (
-    <Panel
-      title={
-        <span className="flex items-center gap-2">
-          排列
-          <span className="text-[10px] font-normal tracking-normal text-slate-600">
-            {project.clips.length} 张卡片 · 共 {totalCycles} 轮
-            {durationSec !== null && ` · ${(totalCycles * durationSec).toFixed(2)}s`}
-          </span>
-        </span>
-      }
-      actions={
-        <Button onClick={onAdd} title="新建空片段（七个空槽位、repeat=1）">
-          ＋ 新建片段
-        </Button>
-      }
-      bodyClassName="overflow-x-auto"
-    >
-      <div className="flex min-h-[112px] items-stretch gap-2 p-2.5">
-        {project.clips.length === 0 && (
-          <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-700 px-3 py-6 text-[11px] text-slate-500">
-            空作品：先「新建片段」。空作品可以保存，但播放被禁用。
-          </div>
-        )}
-
-        {project.clips.map((clip, index) => {
-          const selected = clip.id === selectedClipId;
-          const summary = clipSummary(clip);
-          const counts = issueCountFor(issues, clip.id);
+    <nav className="arrangement" aria-label="片段排列">
+      <div className="rail-head">
+        <h2>片段 <span>{project.clips.length}</span></h2>
+        <Button onClick={() => { setFilter(''); onAdd(); }} title="新建片段"><Glyph name="add" />新建片段</Button>
+      </div>
+      <label className="search-clips">
+        <Glyph name="search" />
+        <input type="search" aria-label="查找片段" placeholder="查找片段或序号" value={filter}
+          onChange={e => setFilter(e.target.value)} />
+      </label>
+      <div className="clip-list">
+        {matches.map(({ clip, index }) => {
+          const current = clip.id === selectedClipId;
+          const cycle = firstCycles.get(clip.id);
+          const problem = issues.find(i => i.clipId === clip.id && i.severity === 'error')
+            ?? issues.find(i => i.clipId === clip.id);
+          const num = String(index + 1).padStart(2, '0');
+          const label = clip.name.startsWith(num + ' · ') ? clip.name.slice(num.length + 3) : clip.name;
           return (
-            <div
-              key={clip.id}
-              draggable
-              onDragStart={(event) => {
+            <button type="button" key={clip.id} ref={current ? selected : undefined}
+              className={cx('clip-item', current && 'is-current', dropIndex === index && 'drop-target')}
+              aria-current={current ? 'true' : undefined}
+              title={problem?.message ?? `${clip.name} · ${clip.repeat} 轮 · 静音 ${clip.slots.reduce((n, slot) => n + slot.muteRanges.length, 0)} 段 · 独奏 ${clip.soloRanges.length} 段`}
+              onClick={() => onSelect(clip.id)} draggable
+              onDragStart={e => {
                 dragIndex.current = index;
-                event.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', clip.id);
               }}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDropIndex(index);
-              }}
-              onDragLeave={() => setDropIndex((prev) => (prev === index ? null : prev))}
-              onDrop={(event) => {
-                event.preventDefault();
+              onDragOver={e => { e.preventDefault(); setDropIndex(index); }}
+              onDragLeave={() => setDropIndex(null)}
+              onDrop={e => {
+                e.preventDefault();
                 const from = dragIndex.current;
-                dragIndex.current = null;
-                setDropIndex(null);
                 if (from !== null && from !== index) onMove(from, index);
-              }}
-              onDragEnd={() => {
                 dragIndex.current = null;
                 setDropIndex(null);
               }}
-              className={cx(
-                'flex w-[178px] shrink-0 cursor-grab flex-col rounded-lg border p-2 transition-colors',
-                selected
-                  ? 'border-cyan-500/70 bg-cyan-500/10'
-                  : 'border-slate-800 bg-slate-950/60 hover:border-slate-600',
-                dropIndex === index && 'border-dashed border-cyan-400/70',
-              )}
-            >
-              <button type="button" onClick={() => onSelect(clip.id)} className="flex-1 text-left">
-                <div className="flex items-center justify-between text-[10px] text-slate-500">
-                  <span>#{index + 1}</span>
-                  <span className="flex items-center gap-1">
-                    {counts.errors > 0 && <Badge tone="rose">{counts.errors} 阻塞</Badge>}
-                    {counts.errors === 0 && counts.warnings > 0 && <Badge tone="amber">{counts.warnings} 提示</Badge>}
-                    {counts.errors === 0 && counts.warnings === 0 && <Badge tone="slate">无问题</Badge>}
-                  </span>
-                </div>
-                <div className={cx('mt-1 truncate text-[12px]', selected ? 'text-cyan-200' : 'text-slate-200')}>
-                  {clip.name || '（未命名）'}
-                </div>
-                <div className="mt-1 space-y-0.5 text-[10px] leading-tight text-slate-500">
-                  <div>
-                    指定 {summary.setSlots.length > 0 ? summary.setSlots.map((s) => s + 1).join('/') : '—'}
-                    {summary.holdSlots.length > 0 && ` · 沿用 ${summary.holdSlots.length}`}
-                  </div>
-                  <div>
-                    静音 {summary.muteRangeCount} 段 · 独奏 {summary.soloRangeCount} 段
-                  </div>
-                  <div>× {clip.repeat} 轮</div>
-                </div>
-              </button>
-
-              <div className="mt-1.5 flex items-center gap-1">
-                <NumberInput
-                  value={clip.repeat}
-                  min={1}
-                  max={64}
-                  step={1}
-                  className="w-12 px-1 py-0.5 text-[10px]"
-                  title="重复轮数 1–64"
-                  onChange={(event) => onRepeat(clip.id, Number(event.target.value))}
-                />
-                <Button
-                  variant="ghost"
-                  className="px-1 py-0.5 text-[10px]"
-                  title="复制为独立卡片"
-                  onClick={() => onDuplicate(clip.id)}
-                >
-                  ⧉
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="px-1 py-0.5 text-[10px]"
-                  title="展开重复为多张卡片"
-                  disabled={clip.repeat <= 1}
-                  onClick={() => onExpand(clip.id)}
-                >
-                  ⇥
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="px-1 py-0.5 text-[10px]"
-                  title="删除卡片"
-                  onClick={() => onDelete(clip.id)}
-                >
-                  ✕
-                </Button>
-              </div>
-
-              {selected && (
-                <input
-                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950/70 px-1 py-0.5 text-[10px] text-slate-100 focus:border-cyan-500 focus:outline-none"
-                  value={clip.name}
-                  placeholder="片段名称"
-                  onChange={(event) => onRename(clip.id, event.target.value)}
-                />
-              )}
-            </div>
+              onDragEnd={() => { dragIndex.current = null; setDropIndex(null); }}
+              onKeyDown={e => {
+                if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                e.preventDefault();
+                const down = e.key === 'ArrowDown';
+                if (e.altKey) {
+                  const to = index + (down ? 1 : -1);
+                  if (project.clips[to]) onMove(index, to);
+                } else {
+                  const next = down ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
+                  if (next instanceof HTMLButtonElement) { next.focus(); next.click(); }
+                }
+              }}>
+              <span className="clip-num">{playingId === clip.id ? <Glyph name="play" size={14} /> : num}</span>
+              <span className="clip-name">{label || '未命名'}</span>
+              {clip.repeat > 1 && <small>×{clip.repeat}</small>}
+              {clip.bonus && <Glyph name="bonus" size={13} />}
+              {problem && <span className={problem.severity === 'error' ? 'text-rose-300' : 'text-amber-300'}>!</span>}
+              <span className="cast" aria-label={`已装载 ${cycle?.startStage.filter(s => s.iconId !== null).length ?? 0} 个角色`}>
+                {cycle?.startStage.map(s => <i key={s.slotIndex} style={{ background: trackColor(s.iconId) }} />)}
+              </span>
+            </button>
           );
         })}
+        {!matches.length && <div className="rail-empty">{filter ? '没有匹配的片段' : '新建片段开始编排'}</div>}
       </div>
-    </Panel>
+      <div className="rail-help"><Glyph name="grip" />拖动排序，或按 Alt + ↑ / ↓</div>
+    </nav>
   );
 }
 
-/** 单张卡片的内容摘要（面板用） */
-export function ClipMetaLine({ clip, durationSec }: { clip: CycleClip; durationSec: number | null }) {
-  const summary = clipSummary(clip);
-  const setPart =
-    summary.setSlots.length > 0
-      ? `指定 ${summary.setSlots
-          .map((s) => iconDisplayLabel(clip.slots.find((slot) => slot.slotIndex === s)?.iconId ?? null))
-          .join(' / ')}`
-      : null;
-  const holdPart = summary.holdSlots.length > 0 ? `沿用 ${summary.holdSlots.map((s) => s + 1).join('/')}` : null;
-  const clearPart = summary.clearedSlots.length === SLOT_COUNT ? '全部撤下' : null;
-  return (
-    <span className="text-[10px] text-slate-500">
-      本片段 1 个循环，每次重复均使用以下内容
-      {durationSec !== null ? ` · 单循环 ${durationSec.toFixed(2)}s` : ' · 单循环时长未确认（相对标尺）'} ·{' '}
-      {[setPart, holdPart, clearPart].filter(Boolean).join(' · ') || '全空'}
-    </span>
-  );
+// 缩略图直接读取编译出的可听区间，保留轮内的静音与独奏变化。
+const Preview = memo(function Preview({ cycle }: { cycle: CyclePlan }) {
+  return <svg viewBox={`0 0 ${CYCLE_UNITS} ${SLOT_COUNT * 10}`} preserveAspectRatio="none" aria-hidden="true">
+    {cycle.points.map((point, index) => {
+      const width = (cycle.points[index + 1]?.unit ?? CYCLE_UNITS) - point.unit;
+      return point.stage.map(s => s.audible && <rect key={point.unit + '-' + s.slotIndex} x={point.unit}
+        y={s.slotIndex * 10 + 1} width={width} height="8" fill={trackColor(s.iconId)} />);
+    })}
+  </svg>;
+});
+
+export function SongMap({ cycles, selectedClipId, playingId, onSelect, durationSec, repeatIndex, progress }: Pick<
+  ArrangementProps, 'cycles' | 'selectedClipId' | 'playingId' | 'onSelect'> & {
+  durationSec: number | null; repeatIndex?: number; progress?: number;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    first.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [selectedClipId]);
+  if (!cycles.length) return null;
+  const seconds = durationSec !== null ? Math.round(durationSec * cycles.length) : null;
+  return <section className="song-map" aria-label="全曲概览">
+    <div className="map-caption">
+      <h2>全曲概览</h2>
+      <span>{cycles.length} 轮</span>
+      {seconds !== null && <span>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>}
+      <div className="map-key">
+        {['Beats', 'Effects', 'Melodies', 'Voices'].map(name => <span key={name}>
+          <i style={{ background: `var(--${name.toLowerCase()})` }} />{name}
+        </span>)}
+      </div>
+    </div>
+    <div className="map-scroll">
+      {cycles.map((cycle, i) => {
+        const { clipId, clipName, repeatIndex: repeat } = cycle.occurrence;
+        const playing = playingId === clipId && repeat === repeatIndex;
+        const current = selectedClipId === clipId;
+        const label = `第 ${i + 1} 轮 · ${clipName}`;
+        return <button type="button" key={clipId + '-' + repeat} title={label} aria-label={label}
+          ref={current && !repeat ? first : undefined} onClick={() => onSelect(clipId)}
+          className={cx('map-cycle', current && 'is-current', playing && 'is-playing')}>
+          <Preview cycle={cycle} />
+          <span>{i + 1}</span>
+          {playing && <i style={{ left: `${(progress ?? 0) * 100}%` }} />}
+        </button>;
+      })}
+    </div>
+  </section>;
 }

@@ -61,18 +61,5 @@ export default function App() {
     [bridge],
   );
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 border-b border-slate-800 bg-slate-950 px-2 py-1">
-        <span className="text-[11px] text-slate-300">片段编排</span>
-        <span className="text-[10px] text-slate-600">一个片段 = 游戏自身的一轮循环</span>
-        <span className="ml-auto text-[10px] text-slate-600">循环片段作品（schemaVersion 2）</span>
-        {!bridge.connected && (
-          <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">Bridge 未连接</span>
-        )}
-      </div>
-
-      <CycleWorkspace bridge={bridge} options={options} onOptions={patchOptions} />
-    </div>
-  );
+  return <CycleWorkspace bridge={bridge} options={options} onOptions={patchOptions} />;
 }

@@ -8,7 +8,6 @@ import {
   blockingIssues,
   cloneComposition,
   compileComposition,
-  compositionDurationSec,
   describeIssueLocation,
   duplicateClip,
   durationMismatch,
@@ -25,7 +24,6 @@ import {
   setSoloRanges,
   setTitle,
   setVersionId,
-  totalCycleCount,
   type CompositionPlayMode,
   type CycleComposition,
   type CycleRange,
@@ -45,9 +43,10 @@ import {
   saveStateLabel,
   saveStateTone,
 } from '../components/ProjectStatus.tsx';
-import { Arrangement } from '../components/Arrangement.tsx';
+import { Glyph } from '../components/Glyph.tsx';
+import { Arrangement, SongMap } from '../components/Arrangement.tsx';
 import { CycleEditor, type EditorTool } from '../components/CycleEditor.tsx';
-import { Badge, Button, NumberInput, Panel, Select, TextInput, cx } from '../components/ui.tsx';
+import { Badge, Button, NumberInput, Panel, Select, cx } from '../components/ui.tsx';
 import { useCycleProject } from './useCycleProject.ts';
 import type { BridgeApi } from './useBridge.ts';
 
@@ -68,7 +67,11 @@ function gameDuration(guest: GuestInfo | null): number | null {
   return metadata;
 }
 
-function IssueList({ issues, project }: { issues: ValidationIssue[]; project: CycleComposition }) {
+function IssueList({ issues, project, onLocate }: {
+  issues: ValidationIssue[];
+  project: CycleComposition;
+  onLocate: (id: string) => void;
+}) {
   if (issues.length === 0) {
     return <div className="px-3 py-2 text-[11px] text-emerald-400/80">没有发现问题</div>;
   }
@@ -91,7 +94,8 @@ function IssueList({ issues, project }: { issues: ValidationIssue[]; project: Cy
                 {issue.severity === 'error' ? '阻塞' : '提示'}
               </Badge>
               <code className="text-[9.5px] text-slate-500">{issue.code}</code>
-              {location && <span className="truncate text-[9.5px] text-slate-400">{location}</span>}
+              {issue.clipId && <button type="button" className="ml-auto truncate text-cyan-200 underline underline-offset-4"
+                onClick={() => onLocate(issue.clipId!)}>{location || '定位片段'}</button>}
             </div>
             {issue.message}
           </div>
@@ -125,7 +129,19 @@ export function CycleWorkspace({
   const [tool, setTool] = useState<EditorTool>('select');
   const [snap, setSnap] = useState(true);
   const [tab, setTab] = useState<SideTab>('projects');
+  const [panelOpen, setPanelOpen] = useState(false);
+  const openTab = (next: SideTab) => { setTab(next); setPanelOpen(true); };
+  const locateClip = (id: string) => { setSelectedClipId(id); setPanelOpen(false); };
   const [banner, setBanner] = useState<{ tone: 'cyan' | 'rose' | 'amber'; text: string } | null>(null);
+  const timeEdit = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      const el = timeEdit.current;
+      if (el?.open && !el.contains(event.target as Node)) el.open = false;
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, []);
   const [durationInput, setDurationInput] = useState<string>('');
   const playingSnapshot = useRef<string | null>(null);
 
@@ -211,7 +227,7 @@ export function CycleWorkspace({
   }, [guest, real, game, preset, mismatched, measuredSec, project, selectedClip]);
   const storyBlocked = store.isEmpty || !store.canEdit;
   const playDisabled = storyBlocked || stageBusy || !!problem;
-  const playbackNotice = problem ?? (lastFailure ? `上次播放失败 · ${lastFailure}` : null)
+  const playbackNotice = (guest ? problem : null) ?? (lastFailure ? `上次播放失败 · ${lastFailure}` : null)
     ?? (issues.full ? `整曲播放受阻 · ${issues.full}` : null);
 
   const sendPlay = useCallback(
@@ -251,12 +267,13 @@ export function CycleWorkspace({
       const result = setSoloRanges(store.project, clipId, ranges);
       if (!result.accepted) {
         setBanner({ tone: 'rose', text: result.issues[0]?.message ?? '独奏区间被拒绝' });
-        return;
+        return false;
       }
       store.update((current) => {
         const applied = setSoloRanges(current, clipId, ranges);
         return applied.accepted ? applied.composition : current;
       }, '独奏区间');
+      return true;
     },
     [store],
   );
@@ -298,7 +315,7 @@ export function CycleWorkspace({
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       const target = event.target;
-      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]')) return;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable], dialog')) return;
       const meta = event.ctrlKey || event.metaKey;
       if (meta && event.key.toLowerCase() === 'z') {
         event.preventDefault();
@@ -313,7 +330,7 @@ export function CycleWorkspace({
       }
       if (event.code === 'Space') {
         if (meta || event.altKey || event.shiftKey) return;
-        if (target instanceof Element && target.closest('button, [role="button"], a[href]')) return;
+        if (target instanceof Element && target.closest('button, summary, [role="button"], a[href]')) return;
         event.preventDefault();
         if (event.repeat) return;
         if (active) stop();
@@ -324,147 +341,39 @@ export function CycleWorkspace({
     return () => window.removeEventListener('keydown', onKey);
   }, [active, selectedClip, sendPlay, stop, store]);
 
-  const totalCycles = totalCycleCount(project);
-  const totalSec = compositionDurationSec(project);
 
   const report = useCallback((result: { ok: boolean; message: string }) => {
     setBanner({ tone: result.ok ? 'cyan' : 'rose', text: result.message });
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* 顶栏 */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-800 bg-slate-950/80 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-cyan-400 to-fuchsia-500 text-[13px] font-black text-slate-950">
-            IB
+    <div className="producer">
+      <header className="studio-header">
+        <div className="wordmark"><Glyph name="wave" size={27} /><span>Incredibox <b>Producer</b></span></div>
+        <Button variant="ghost" onClick={() => openTab('projects')} title="切换项目与管理项目库">
+          <Glyph name="folder" />项目库
+        </Button>
+        {!storyBlocked && <>
+          <label className="work-title">
+            <input aria-label="作品名称" value={project.title}
+              onChange={e => store.update(p => setTitle(p, e.target.value), '作品标题')} placeholder="作品名称" />
+            <Glyph name="edit" size={14} />
+          </label>
+          <span className={cx('save-label', 'tone-' + saveStateTone(store.saveState))}>
+            {store.saveState === 'saved' && <Glyph name="check" size={14} />}{saveStateLabel(store.saveState)}
           </span>
-          <div className="leading-tight">
-            <div className="text-[11px] font-semibold tracking-[0.16em] text-cyan-300">循环片段编排</div>
-            <div className="text-[10px] text-slate-500">一个片段 = 游戏自身的一轮循环</div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <Select
-            value={store.currentProjectId ?? ''}
-            onChange={(event) => store.openProject(event.target.value)}
-            className="max-w-[180px]"
-            title="切换项目"
-          >
-            {store.projects.map((preset) => (
-              <option key={preset.projectId} value={preset.projectId}>
-                {preset.title || '未命名作品'}
-              </option>
-            ))}
-            {store.currentProjectId === null && <option value="">（空）</option>}
-          </Select>
-          <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" title="新建项目" onClick={createProject}>
-            ＋
-          </Button>
-          <Button
-            variant="ghost"
-            className="px-1.5 py-0.5 text-[10px]"
-            title="复制当前项目"
-            onClick={() => store.currentProjectId && store.duplicateProject(store.currentProjectId)}
-          >
-            ⎘
-          </Button>
-          <Button
-            variant="ghost"
-            className="px-1.5 py-0.5 text-[10px]"
-            title="删除当前项目"
-            onClick={() => store.currentProjectId && store.deleteProject(store.currentProjectId)}
-          >
-            ×
-          </Button>
-        </div>
-
-        <TextInput
-          value={project.title}
-          onChange={(event) => store.update((p) => setTitle(p, event.target.value), '作品标题')}
-          className="w-52"
-          placeholder="作品名称"
-        />
-        <Select
-          value={project.versionId}
-          title="作品版本"
-          onChange={(event) => {
-            const versionId = event.target.value;
-            store.update((p) => setVersionId(p, versionId), '游戏版本');
-          }}
-        >
-          {!preset && <option value={project.versionId} disabled>{project.versionId}（请重新选择）</option>}
-          {VERSION_PRESETS.map((preset) => (
-            <option key={preset.id} value={preset.id}>
-              {preset.label}
-            </option>
-          ))}
-        </Select>
-
-        <div className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1 text-[10.5px] text-slate-400">
-          <span>单循环</span>
-          {durationSec !== null ? (
-            <span className="text-slate-200">{durationSec.toFixed(2)}s</span>
-          ) : (
-            <span className="text-amber-400">未确认（相对 0–100%）</span>
-          )}
-          <Badge tone={project.timing.confirmed ? 'cyan' : 'amber'}>{project.timing.source}</Badge>
-          <NumberInput
-            className="w-16 px-1 py-0.5 text-[10.5px]"
-            value={durationInput}
-            min={0.1}
-            step="any"
-            onChange={(event) => setDurationInput(event.target.value)}
-            title="手动输入循环时长（秒）"
-          />
-          <Button
-            variant="ghost"
-            className="px-1.5 py-0.5 text-[10px]"
-            onClick={() => {
-              const value = Number(durationInput);
-              if (!Number.isFinite(value) || value <= 0) {
-                setBanner({ tone: 'rose', text: '循环时长必须是正数（秒）' });
-                return;
-              }
-              store.adoptDuration(value, 'manual');
-              setBanner({ tone: 'cyan', text: `已采用循环时长 ${value.toFixed(2)}s：区间相对位置保持不变` });
-            }}
-          >
-            采用
-          </Button>
-          {!storyBlocked && measuredSec !== null && (durationSec === null || mismatched) && (
-            <Button
-              variant="active"
-              className="px-1.5 py-0.5 text-[10px]"
-              title="采用当前游戏的循环时长"
-              onClick={() => {
-                store.adoptDuration(measuredSec, 'measured');
-                setBanner({ tone: 'cyan', text: `已采用游戏循环时长 ${measuredSec.toFixed(3)}s` });
-              }}
-            >
-              采用游戏时长 {measuredSec.toFixed(3)}s
-            </Button>
-          )}
-        </div>
-
-        <div className="ml-auto flex items-center gap-2 text-[10.5px] text-slate-400">
-          <Badge tone={saveStateTone(store.saveState)}>{saveStateLabel(store.saveState)}</Badge>
-          <Badge tone={guest ? 'cyan' : 'rose'}>{guest ? `游戏 ${game?.label ?? guest.adapterKind}` : '未连接'}</Badge>
-          <Badge tone={project.timing.confirmed ? 'slate' : 'amber'}>
-            {totalCycles} 轮{totalSec !== null ? ` · ${totalSec.toFixed(1)}s` : ''}
-          </Badge>
-          <Button variant="ghost" onClick={store.exportJson} disabled={store.isEmpty}>
-            ⇧ 导出
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={async () => {
-              const outcome = await store.importFromFile();
-              setBanner({ tone: outcome.ok ? 'cyan' : 'rose', text: outcome.message });
-            }}
-          >
-            ⇩ 导入
+        </>}
+        <div className="head-tools">
+          <span className="connection" title={problem ?? '游戏已连接'} data-ready={!!guest && (!real || !!guest.gameReady)}>
+            <i />{guest ? `游戏 ${game?.label ?? guest.adapterKind}` : bridge.connected ? '游戏未连接' : 'Bridge 未连接'}
+          </span>
+          <Button variant="ghost" onClick={async () => {
+            const outcome = await store.importFromFile();
+            setBanner({ tone: outcome.ok ? 'cyan' : 'rose', text: outcome.message });
+          }}><Glyph name="upload" />导入</Button>
+          <Button variant="ghost" onClick={store.exportJson} disabled={store.isEmpty}><Glyph name="download" />导出</Button>
+          <Button variant="ghost" onClick={() => openTab('settings')} title="运行设置、校准与诊断">
+            <Glyph name="settings" />设置
           </Button>
         </div>
       </header>
@@ -535,48 +444,75 @@ export function CycleWorkspace({
       )}
 
       {/* 传输条：空库与读取失败时没有可播放的作品 */}
-      {!storyBlocked && (
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/50 px-3 py-2">
-        <Button
-          variant="primary"
-          disabled={playDisabled || !!issues.once}
-          onClick={() => sendPlay('once')}
-          title={problem ?? issues.once ?? '从循环起点试听一次（先静默推演前面的卡片，让「沿用」拿到正确基准）'}
-        >
-          ▶ 试听一次
-        </Button>
-        <Button
-          disabled={playDisabled || !!issues.loop}
-          onClick={() => sendPlay('loop')}
-          title={problem ?? issues.loop ?? '无限重复本片段的一个循环（同样会先推演前面的卡片）'}
-        >
-          ↻ 循环试听
-        </Button>
-        <Button
-          disabled={playDisabled || !!issues.arrange}
-          onClick={() => sendPlay('arrange')}
-          title={problem ?? issues.arrange ?? '从选中片段开始，播放到作品结尾'}
-        >
-          ⏵ 从此片段播放
-        </Button>
-        <Button
-          disabled={playDisabled || !!issues.full}
-          onClick={() => sendPlay('full')}
-          title={problem ?? issues.full ?? '从第一个片段开始，播放到作品结尾'}
-        >
-          ▶ 整曲播放
-        </Button>
-        <Button variant={active ? 'danger' : 'default'} disabled={!active} onClick={stop}>
-          ⏹ 停止
-        </Button>
-        <span className="mx-0.5 h-5 w-px bg-slate-800" />
-        <Button
-          onClick={() => bridge.send({ type: 'stage:clear' })}
+      {!storyBlocked && <>
+      <div className="transport">
+        <div className="play-group">
+          <Button variant="primary" disabled={playDisabled || !!issues.arrange} onClick={() => sendPlay('arrange')}
+            title={problem ?? issues.arrange ?? '从选中片段开始，播放到作品结尾'}>
+            <Glyph name="from" />从此片段播放
+          </Button>
+          <Button disabled={playDisabled || !!issues.full} onClick={() => sendPlay('full')}
+            title={problem ?? issues.full ?? '从第一个片段开始，播放到作品结尾'}>
+            <Glyph name="full" />整曲播放
+          </Button>
+          <Button variant={active ? 'danger' : 'default'} disabled={!active} onClick={stop}>
+            <Glyph name="stop" size={14} />停止
+          </Button>
+        </div>
+        <div className="play-group audition">
+          <Button disabled={playDisabled || !!issues.once} onClick={() => sendPlay('once')}
+            title={problem ?? issues.once ?? '只播放选中片段的一轮'}>
+            <Glyph name="play" size={14} />试听一次
+          </Button>
+          <Button disabled={playDisabled || !!issues.loop} onClick={() => sendPlay('loop')}
+            title={problem ?? issues.loop ?? '重复播放选中片段的一轮'}>
+            <Glyph name="loop" />循环试听
+          </Button>
+        </div>
+        <div className="timing">
+          <Select value={project.versionId} title="作品版本" aria-label="作品版本"
+            onChange={e => {
+              const id = e.target.value;
+              store.update(p => setVersionId(p, id), '游戏版本');
+            }}>
+            {!preset && <option value={project.versionId} disabled>{project.versionId}（请重新选择）</option>}
+            {VERSION_PRESETS.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
+          </Select>
+          <details ref={timeEdit} className="time-edit" onKeyDown={e => { if (e.key === 'Escape') e.currentTarget.open = false; }}>
+            <summary title="调整循环时长"><Glyph name="clock" />
+              {durationSec !== null ? `${durationSec.toFixed(2)}s / 轮` : '时长未确认'} <Glyph name="down" size={13} />
+            </summary>
+            <div>
+              <span>循环时长（秒）</span>
+              <NumberInput value={durationInput} min={0.1} step="any" onChange={e => setDurationInput(e.target.value)}
+                title="手动输入循环时长（秒）" />
+              <Button onClick={e => {
+                const value = Number(durationInput);
+                if (!Number.isFinite(value) || value <= 0) {
+                  setBanner({ tone: 'rose', text: '循环时长必须是正数（秒）' });
+                  return;
+                }
+                store.adoptDuration(value, 'manual');
+                e.currentTarget.closest('details')!.open = false;
+                setBanner({ tone: 'cyan', text: `已采用循环时长 ${value.toFixed(2)}s，区间相对位置保持不变` });
+              }}>采用</Button>
+              <small>{project.timing.source === 'measured' ? '来源为游戏测量' : project.timing.source === 'manual' ? '手动设置' : '参考时长'}</small>
+            </div>
+          </details>
+          {measuredSec !== null && (durationSec === null || mismatched) && (
+            <Button variant="active" title="采用当前游戏的循环时长" onClick={() => {
+              store.adoptDuration(measuredSec, 'measured');
+              setBanner({ tone: 'cyan', text: `已采用游戏循环时长 ${measuredSec.toFixed(3)}s` });
+            }}>采用游戏时长 {measuredSec.toFixed(3)}s</Button>
+          )}
+        </div>
+        <Button variant="ghost" onClick={() => bridge.send({ type: 'stage:clear' })}
           disabled={!guest || stageBusy || (real && !guest.gameReady)}
-          title="停止演奏后可清空游戏舞台（会暂时失去循环时钟）"
-        >
-          ⌫ 清空舞台
+          title="停止演奏后可清空游戏舞台（会暂时失去循环时钟）">
+          <Glyph name="clear" />清空舞台
         </Button>
+      </div>
+      {(showSwitch || switching || waiting || stopping || active || playbackNotice) && <div className="transport-status">
         {showSwitch && (
           <div className="flex items-center gap-2">
             <span id="switch-warning" className="text-[11px] text-amber-300">切换版本会清空当前游戏舞台</span>
@@ -618,18 +554,18 @@ export function CycleWorkspace({
               </span>
             </>
           )}
-          {tick && <span>循环内 {Math.round((tick.progress ?? 0) * 100)}%</span>}
+          {active && tick && <span>循环内 {Math.round((tick.progress ?? 0) * 100)}%</span>}
           {dirtyWhilePlaying && <Badge tone="amber">修改将在下次播放生效</Badge>}
           {!stageBusy && playbackNotice && (
-            <span className="max-w-[420px] truncate text-rose-300" title={playbackNotice}>
+            <span className="notice" title={playbackNotice}>
               {playbackNotice}
             </span>
           )}
         </div>
-      </div>
-      )}
+      </div>}
+      </>}
 
-      <div className="flex min-h-0 flex-1 gap-2.5 p-2.5">
+      <div className="studio-body">
         {store.loadState === 'loading' ? (
           <section className="flex min-w-0 flex-1 flex-col">
             <LibraryLoadingPanel />
@@ -663,104 +599,125 @@ export function CycleWorkspace({
             />
           </section>
         ) : (
-        <section className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <Arrangement
-            project={project}
-            selectedClipId={selectedClip?.id ?? null}
-            issues={validation}
-            durationSec={durationSec}
-            onSelect={setSelectedClipId}
+        <div className="studio">
+          <Arrangement key={store.currentProjectId} project={project} cycles={plan.cycles}
+            selectedClipId={selectedClip?.id ?? null} playingId={cursor?.clipId ?? undefined}
+            issues={arrangeExecution.issues} onSelect={setSelectedClipId}
             onAdd={() => {
               const result = addClip(project);
               if (!result.clipId) {
-                setBanner({ tone: 'rose', text: '无法新建片段：已达到总轮数上限' });
+                setBanner({ tone: 'rose', text: '无法新建片段，已达到总轮数上限' });
                 return;
               }
               store.commit(result.composition, '新建片段');
               setSelectedClipId(result.clipId);
             }}
-            onDuplicate={(clipId) => {
-              const result = duplicateClip(project, clipId);
-              if (!result || !result.clipId) {
-                setBanner({ tone: 'rose', text: '无法复制片段：已达到总轮数上限' });
-                return;
-              }
-              store.commit(result.composition, '复制片段');
-              setSelectedClipId(result.clipId);
-            }}
-            onDelete={(clipId) => {
-              store.commit(removeClip(project, clipId), '删除片段');
-            }}
-            onRename={(clipId, name) => store.update((p) => setClipName(p, clipId, name), '片段名称')}
-            onRepeat={changeRepeat}
-            onExpand={(clipId) => {
-              const result = expandClipRepeats(project, clipId);
-              if (!result) return;
-              store.commit(result.composition, '展开重复');
-              setSelectedClipId(result.clipIds[0] ?? null);
-            }}
             onMove={(from, to) => {
               const clip = project.clips[from];
-              if (!clip) return;
-              store.commit(moveClipById(project, clip.id, to), '调整顺序');
+              if (clip) store.commit(moveClipById(project, clip.id, to), '调整顺序');
             }}
           />
-
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/40">
-            {selectedClip ? (
+          <main className="workbench">
+            <SongMap cycles={plan.cycles} selectedClipId={selectedClip?.id ?? null} onSelect={setSelectedClipId}
+              durationSec={durationSec} playingId={cursor?.clipId ?? undefined} repeatIndex={cursor?.repeatIndex} progress={tick?.progress} />
+            {selectedClip ? <>
+              <header className="clip-head">
+                <div className="clip-title">
+                  <input aria-label="片段名称" value={selectedClip.name} placeholder="片段名称"
+                    onChange={e => {
+                      const name = e.target.value;
+                      store.update(p => setClipName(p, selectedClip.id, name), '片段名称');
+                    }} />
+                  <Glyph name="edit" size={15} />
+                </div>
+                <div className="clip-actions">
+                  <label>重复 <NumberInput key={selectedClip.id + '-' + selectedClip.repeat} min={1} max={64} step={1}
+                    defaultValue={selectedClip.repeat} title="重复轮数 1–64"
+                    onKeyDown={e => {
+                      if (e.key === 'Escape') e.currentTarget.value = String(selectedClip.repeat);
+                      if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+                    }}
+                    onBlur={e => {
+                      if (e.target.valueAsNumber !== selectedClip.repeat) changeRepeat(selectedClip.id, e.target.valueAsNumber);
+                      e.target.value = String(selectedClip.repeat);
+                    }} />轮</label>
+                  <Button variant="ghost" title="展开重复为多个独立片段" disabled={selectedClip.repeat <= 1} onClick={() => {
+                    const result = expandClipRepeats(project, selectedClip.id);
+                    if (!result) return;
+                    store.commit(result.composition, '展开重复');
+                    setSelectedClipId(result.clipIds[0] ?? null);
+                  }}><Glyph name="expand" />展开</Button>
+                  <Button variant="ghost" title="复制片段" onClick={() => {
+                    const result = duplicateClip(project, selectedClip.id);
+                    if (!result?.clipId) {
+                      setBanner({ tone: 'rose', text: '无法复制片段，已达到总轮数上限' });
+                      return;
+                    }
+                    store.commit(result.composition, '复制片段');
+                    setSelectedClipId(result.clipId);
+                  }}><Glyph name="copy" />复制</Button>
+                  <Button variant="ghost" className="remove-clip" title="删除片段" onClick={() => {
+                    const index = project.clips.indexOf(selectedClip);
+                    const next = removeClip(project, selectedClip.id);
+                    store.commit(next, '删除片段');
+                    setSelectedClipId(next.clips[Math.min(index, next.clips.length - 1)]?.id ?? null);
+                  }}><Glyph name="trash" />删除</Button>
+                </div>
+                <div className="history-actions">
+                  <Button variant="ghost" disabled={!store.canUndo} onClick={store.undo} title="撤销 Ctrl+Z" aria-label="撤销"><Glyph name="undo" /></Button>
+                  <Button variant="ghost" disabled={!store.canRedo} onClick={store.redo} title="重做 Ctrl+Shift+Z" aria-label="重做"><Glyph name="redo" /></Button>
+                </div>
+              </header>
               <CycleEditor
+                key={store.currentProjectId + '/' + selectedClip.id}
                 clip={selectedClip}
+                cycle={plan.cycles.find(c => c.occurrence.clipId === selectedClip.id)}
+                progress={tick?.playing && cursor?.clipId === selectedClip.id ? tick.progress : null}
                 durationSec={durationSec}
                 beatsPerCycle={beatsPerCycleFor(project.versionId)}
                 snap={snap}
                 tool={tool}
                 onTool={setTool}
-                onToggleSnap={() => setSnap((v) => !v)}
+                onToggleSnap={() => setSnap(v => !v)}
                 onSetSlotMode={(slotIndex, mode, iconId) => setIcon(selectedClip.id, slotIndex, mode, iconId)}
                 onSetMutes={(slotIndex, ranges) => updateMutes(selectedClip.id, slotIndex, ranges)}
-                onSetSolo={(ranges) => updateSolo(selectedClip.id, ranges)}
-                onToggleBonus={(bonus) => store.update((p) => setClipBonus(p, selectedClip.id, bonus), '片段 Bonus')}
-                issues={validation.filter((issue) => issue.clipId === selectedClip.id)}
+                onSetSolo={ranges => updateSolo(selectedClip.id, ranges)}
+                onToggleBonus={bonus => store.update(p => setClipBonus(p, selectedClip.id, bonus), '片段 Bonus')}
+                issues={validation.filter(issue => issue.clipId === selectedClip.id)}
               />
-            ) : (
-              <div className="flex flex-1 items-center justify-center text-[11px] text-slate-500">
-                还没有片段：点击「＋ 新建片段」开始
-              </div>
-            )}
-          </div>
-
-          <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-slate-800 bg-slate-900/50 px-3 py-1.5 text-[10.5px] text-slate-500">
-            <span>
-              循环 <b className="text-slate-200">{tick && tick.playing ? tick.bar : '-'}</b> /{' '}
-              {tick && tick.playing ? tick.totalBars : totalCycles}
-            </span>
-            <span>指令 {tick?.firedCues ?? 0} 条</span>
+            </> : <div className="empty-composition">使用「新建片段」开始编排，空作品也可以保存。</div>}
+          </main>
+          <footer className="studio-footer">
+            <button type="button" onClick={() => openTab('inspect')} className={issues.full ? 'text-rose-300' : ''}>
+              <Glyph name={issues.full ? 'search' : 'check'} />{issues.full ? '查看阻塞' : '转场检查'}
+              {arrangeExecution.issues.length > 0 && ` (${arrangeExecution.issues.length})`}
+            </button>
+            <span>{guest?.hasLoopClock ? '已捕获循环时钟' : '等待循环时钟'}</span>
+            <span>指令 {tick?.firedCues ?? 0}</span>
             <span className={cx((tick?.lateCues ?? 0) > 0 && 'text-amber-400')}>迟到 {tick?.lateCues ?? 0}</span>
-            <span>循环时钟 {guest?.hasLoopClock ? '已捕获' : '未捕获'}</span>
-            <span>时钟 {bridge.guest?.clockSource ?? '—'}</span>
-            <span className="ml-auto">空格 从此片段播放/停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</span>
-            {store.lastLabel && <span className="text-slate-600">最近操作：{store.lastLabel}</span>}
+            {store.lastLabel && <span className="last-change">{store.lastLabel}</span>}
+            <span className="key-help"><kbd>空格</kbd> 从此片段播放 / 停止</span>
           </footer>
-        </section>
+        </div>
         )}
-
-        <SidePanel tab={tab} onTab={setTab}>
+        {panelOpen && <SidePanel tab={tab} onTab={setTab} onClose={() => setPanelOpen(false)}
+          onStop={active ? stop : undefined} notice={banner?.text}>
           {tab === 'projects' && (
             <ProjectsPanel
               projects={store.projects}
               currentProjectId={store.currentProjectId}
-              onCreate={createProject}
-              onOpen={store.openProject}
+              onCreate={() => { createProject(); setPanelOpen(false); }}
+              onOpen={id => { store.openProject(id); setPanelOpen(false); }}
               onDelete={store.deleteProject}
               onDuplicate={store.duplicateProject}
               onRename={store.renameProject}
               onReorder={store.reorderProjects}
               onExportLibrary={store.exportLibrary}
-              onImportLibrary={() =>
-                void store.importLibraryFromFile().then((outcome) =>
-                  report({ ok: outcome.status === 'preview', message: outcome.message }),
-                )
-              }
+              onImportLibrary={async () => {
+                const outcome = await store.importLibraryFromFile();
+                if (outcome.status === 'preview') setPanelOpen(false);
+                report({ ok: outcome.status === 'preview', message: outcome.message });
+              }}
               location={store.location}
               recoveries={store.recoveries}
               onPreviewRecovery={store.previewRecovery}
@@ -778,7 +735,7 @@ export function CycleWorkspace({
           {tab === 'inspect' && (
             <div className="flex min-h-0 flex-1 flex-col gap-2">
               <Panel title="问题" bodyClassName="overflow-auto">
-                <IssueList issues={arrangeExecution.issues} project={project} />
+                <IssueList issues={arrangeExecution.issues} project={project} onLocate={locateClip} />
               </Panel>
               <Panel title="转场检查" bodyClassName="overflow-auto p-2 text-[10.5px] text-slate-400">
                 {arrangeExecution.transitions.filter((t) => t.kind !== 'same').length === 0 ? (
@@ -787,12 +744,13 @@ export function CycleWorkspace({
                   arrangeExecution.transitions
                     .filter((t) => t.kind !== 'same')
                     .map((t, index) => (
-                      <div key={index} className="flex items-center justify-between border-b border-slate-800/60 px-1 py-1 last:border-0">
+                      <button type="button" key={index} onClick={() => locateClip(t.clipId)}
+                        className="flex w-full items-center justify-between border-b border-slate-800/60 px-1 py-1 last:border-0">
                         <span>
-                          第 {t.cycleIndex + 1} 轮 · 槽位 {t.slotIndex + 1} · {t.kind}
+                          第 {t.cycleIndex + 1} 轮 · 槽位 {t.slotIndex + 1} · {{ prepare: '装载', clear: '撤下', reuse: '换槽', replace: '换装', same: '沿用' }[t.kind]}
                         </span>
                         <Badge tone={t.ok ? 'cyan' : 'rose'}>{t.ok ? '可执行' : '阻塞'}</Badge>
-                      </div>
+                      </button>
                     ))
                 )}
               </Panel>
@@ -803,7 +761,7 @@ export function CycleWorkspace({
           )}
           {tab === 'log' && <LogPanel logs={bridge.logs} />}
           {tab === 'probe' && <ProbePanel report={bridge.probe} onRefresh={() => bridge.send({ type: 'probe' })} />}
-        </SidePanel>
+        </SidePanel>}
       </div>
 
       {store.libraryImport && (

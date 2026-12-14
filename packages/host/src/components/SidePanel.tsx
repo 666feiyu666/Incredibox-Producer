@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { Glyph } from './Glyph.tsx';
+import { useEffect, useRef, useState } from 'react';
 import {
   type LogEntry,
   type ProbeReport,
@@ -29,19 +30,33 @@ const TABS: Array<{ id: SideTab; label: string }> = [
 export function SidePanel({
   tab,
   onTab,
+  onClose,
+  onStop,
+  notice,
   children,
 }: {
   tab: SideTab;
   onTab: (tab: SideTab) => void;
+  onClose: () => void;
+  onStop?: () => void;
+  notice?: string;
   children: React.ReactNode;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
   return (
-    <div className="flex min-h-0 w-[340px] shrink-0 flex-col gap-2">
-      <div className="flex gap-1 rounded-xl border border-slate-800 bg-slate-900/60 p-1">
+    <dialog ref={dialog} aria-label="项目与设置" className="studio-drawer" onCancel={onClose}
+      onClick={e => { if (e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left) onClose(); }}>
+      <div className="drawer-tabs">
         {TABS.map((item) => (
           <button
             key={item.id}
             type="button"
+            aria-pressed={tab === item.id}
             onClick={() => onTab(item.id)}
             className={cx(
               'flex-1 rounded-lg px-2 py-1.5 text-[11px] transition-colors',
@@ -51,9 +66,12 @@ export function SidePanel({
             {item.label}
           </button>
         ))}
+        <Button variant="ghost" aria-label="关闭面板" onClick={onClose}><Glyph name="close" /></Button>
       </div>
-      <div className="min-h-0 flex-1">{children}</div>
-    </div>
+      {notice && <div role="status">{notice}</div>}
+      {onStop && <Button variant="danger" onClick={onStop}><Glyph name="stop" />停止</Button>}
+      <div className="drawer-body">{children}</div>
+    </dialog>
   );
 }
 
@@ -117,7 +135,7 @@ export function ProjectsPanel({
       bodyClassName="overflow-auto p-2"
       actions={
         <Button className="px-1.5 py-0.5 text-[10px]" onClick={onCreate}>
-          ＋ 新建
+          <Glyph name="add" />新建
         </Button>
       }
     >
@@ -153,17 +171,17 @@ export function ProjectsPanel({
               </button>
             )}
             <Badge tone="slate">{p.versionId.replace(/^V\d+_/, '')}</Badge>
-            <button type="button" title="上移" onClick={() => onReorder(index, index - 1)} className="text-[10px] text-slate-500 hover:text-slate-200">↑</button>
-            <button type="button" title="下移" onClick={() => onReorder(index, index + 1)} className="text-[10px] text-slate-500 hover:text-slate-200">↓</button>
-            <button type="button" title="改名" onClick={() => { setEditing(p.projectId); setDraft(p.title); }} className="text-[10px] text-slate-500 hover:text-slate-200">✎</button>
-            <button type="button" title="复制" onClick={() => onDuplicate(p.projectId)} className="text-[10px] text-slate-500 hover:text-slate-200">⧉</button>
+            <button type="button" title="上移" disabled={!index} onClick={() => onReorder(index, index - 1)} className="text-[10px] text-slate-500 hover:text-slate-200"><Glyph name="up" /></button>
+            <button type="button" title="下移" disabled={index === projects.length - 1} onClick={() => onReorder(index, index + 1)} className="text-[10px] text-slate-500 hover:text-slate-200"><Glyph name="down" /></button>
+            <button type="button" title="改名" onClick={() => { setEditing(p.projectId); setDraft(p.title); }} className="text-[10px] text-slate-500 hover:text-slate-200"><Glyph name="edit" /></button>
+            <button type="button" title="复制" onClick={() => onDuplicate(p.projectId)} className="text-[10px] text-slate-500 hover:text-slate-200"><Glyph name="copy" /></button>
             <button
               type="button"
               title="删除"
               onClick={() => onResult(onDelete(p.projectId))}
               className="text-[10px] text-slate-500 hover:text-rose-300"
             >
-              ×
+              <Glyph name="trash" />
             </button>
           </div>
         ))}
@@ -193,10 +211,10 @@ export function ProjectsPanel({
 
         <div className="flex gap-1 border-t border-slate-800 pt-2">
           <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" onClick={onExportLibrary}>
-            ⇧ 导出整库
+            <Glyph name="download" />导出整库
           </Button>
           <Button variant="ghost" className="px-1.5 py-0.5 text-[10px]" onClick={onImportLibrary}>
-            ⇩ 导入整库
+            <Glyph name="upload" />导入整库
           </Button>
         </div>
 

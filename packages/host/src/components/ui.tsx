@@ -25,7 +25,7 @@ export function Button({
       type="button"
       {...rest}
       className={cx(
-        'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors',
+        'ui-button inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-40',
         VARIANTS[variant],
         className,
@@ -50,10 +50,10 @@ export function Panel({
   bodyClassName?: string;
 }) {
   return (
-    <section className={cx('flex min-h-0 flex-col rounded-xl border border-slate-800 bg-slate-900/60', className)}>
+    <section className={cx('ui-panel flex min-h-0 flex-col rounded-xl border border-slate-800 bg-slate-900/60', className)}>
       {(title || actions) && (
         <header className="flex items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
-          <h2 className="text-[11px] font-semibold tracking-[0.14em] text-slate-400">{title}</h2>
+          <h2 className="text-sm font-semibold text-slate-200">{title}</h2>
           {actions}
         </header>
       )}
@@ -131,6 +131,6 @@ export function Badge({ children, tone = 'slate' }: { children: ReactNode; tone?
     rose: 'border-rose-700/60 bg-rose-500/10 text-rose-300',
   } as const;
   return (
-    <span className={cx('rounded border px-1.5 py-0.5 text-[10px] leading-none', map[tone])}>{children}</span>
+    <span className={cx('rounded border px-1.5 py-0.5 ui-badge text-xs leading-none', map[tone])}>{children}</span>
   );
 }
