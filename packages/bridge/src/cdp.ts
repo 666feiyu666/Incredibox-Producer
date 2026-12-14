@@ -12,6 +12,7 @@ export interface CdpTarget {
 
 export interface CdpCallbacks {
   onStatus(connected: boolean, detail: { target?: CdpTarget; error?: string }): void;
+  onGuestReset?(): void;
   onGuestMessage(payload: string): void;
   log(level: 'info' | 'warn' | 'error' | 'success', message: string): void;
 }
@@ -69,9 +70,9 @@ export class CdpManager {
   private earlyScriptId: string | null = null;
   /** 手势执行串行链（避免多个拖拽互相打断） */
   private inputChain: Promise<void> = Promise.resolve();
-  /** 被取消的运行（runId）：尚未执行的手势直接跳过 */
-  private cancelledRuns = new Set<string>();
-  private pendingDelay: { runId?: string; cancel: () => void } | null = null;
+  /** 取消标记仅随待执行批次存活。 */
+  private pendingInputs = new Set<{ runId?: string; cancelled: boolean; wake?: () => void }>();
+  private generation = 0;
 
   private readonly opts: {
     host: string;
@@ -127,6 +128,7 @@ export class CdpManager {
 
   stop(): void {
     this.stopped = true;
+    this.resetGuest();
     if (this.pollTimer) clearInterval(this.pollTimer);
     this.pollTimer = null;
     if (this.watchTimer) clearTimeout(this.watchTimer);
@@ -135,6 +137,19 @@ export class CdpManager {
     this.watcher = null;
     void this.client?.close();
     this.client = null;
+  }
+
+  /** 旧页面中的延时、排队输入和迟到回执都不能落到新页面。 */
+  resetGuest(): void {
+    this.generation++;
+    this.injectedHash = null;
+    this.injectedAt = 0;
+    this.injectRetries = 0;
+    for (const batch of this.pendingInputs) {
+      batch.cancelled = true;
+      batch.wake?.();
+    }
+    this.cb.onGuestReset?.();
   }
 
   private startWatch(): void {
@@ -212,7 +227,7 @@ export class CdpManager {
     const disconnected = () => {
       if (this.client === client) {
         this.client = null;
-        this.injectedHash = null;
+        this.resetGuest();
         this.earlyScriptId = null;
         this.target = null;
         this.cb.log('warn', 'CDP 连接断开，等待游戏页面后自动重连…');
@@ -239,10 +254,12 @@ export class CdpManager {
 
     // 页面刷新 / 导航后上下文重建，需要重新注入
     client.on('Runtime.executionContextsCleared', () => {
-      this.injectedHash = null;
+      if (client !== this.client) return;
+      this.resetGuest();
+      const generation = this.generation;
       this.cb.log('info', '页面上下文已重建，准备重新注入');
       setTimeout(() => {
-        if (client === this.client) void this.inject('上下文重建');
+        if (client === this.client && this.generation === generation) void this.inject('上下文重建');
       }, 250);
     });
 
@@ -253,6 +270,7 @@ export class CdpManager {
   async inject(reason: string): Promise<boolean> {
     const client = this.client;
     if (!client || !this.target) return false;
+    const generation = this.generation;
     const page = JSON.stringify(this.target.url.split(/[?#]/)[0]);
     const match = `window === top && location.href.split(/[?#]/)[0] === ${page}`;
     let source: string;
@@ -265,10 +283,13 @@ export class CdpManager {
     // 页面还没 load 完就注入，会错过游戏自己挂到 window 上的全局对象（AudioContext、游戏 API），
     // 适配层会退化成纯 DOM 推断。所以先等 readyState 变 complete。
     const ready = await this.evaluate('document.readyState');
+    if (this.generation !== generation || client !== this.client) return false;
     if (ready.ok && ready.value !== 'complete') {
       if (this.injectRetries < 20) {
         this.injectRetries += 1;
-        setTimeout(() => void this.inject(reason), 250);
+        setTimeout(() => {
+          if (generation === this.generation) void this.inject(reason);
+        }, 250);
         return false;
       }
       this.cb.log('warn', '页面长时间未完成加载，仍然注入');
@@ -282,6 +303,9 @@ export class CdpManager {
     // 让 hook 在文档创建时（游戏脚本之前）就装上去，刷新/导航后也自动生效。
     if (client !== this.client) return false;
     await this.installEarlyHook(`if (${match}) {\n${source}\n}`);
+    if (this.generation !== generation || client !== this.client) return false;
+    if (this.injectedHash) this.resetGuest();
+    const injecting = this.generation;
     const expression = `(() => {
   if (!(${match})) return 'ERR:目标页面已变化';
   try {
@@ -305,6 +329,7 @@ ${source}
         userGesture: true,
         includeCommandLineAPI: true,
       });
+      if (injecting !== this.generation || client !== this.client) return false;
       const value = result.result?.value;
       if (result.exceptionDetails) {
         this.cb.log('error', `注入异常：${result.exceptionDetails.text ?? ''}`);
@@ -404,8 +429,8 @@ ${source}
   ): Promise<{ ok: boolean; cancelled?: boolean; queuedMs: number; execMs: number; error?: string }> {
     const queuedAt = performance.now();
     const session = this.client;
-    const runId = context?.runId;
-    let cancelled = false;
+    const batch = { runId: context?.runId, cancelled: false, wake: undefined as (() => void) | undefined };
+    this.pendingInputs.add(batch);
     let batchStart = 0;
     let failure: string | null = null;
     // 严格串行 + 手势之间留间隔：一次 preheat 可能连发 5~7 个拖拽，
@@ -413,10 +438,7 @@ ${source}
     this.inputChain = this.inputChain.then(async () => {
       batchStart = performance.now();
       try {
-        if (runId && this.cancelledRuns.has(runId)) {
-          cancelled = true;
-          return;
-        }
+        if (batch.cancelled) return;
         if (!session) {
           failure = 'CDP 未连接';
           return;
@@ -426,17 +448,14 @@ ${source}
           return;
         }
         for (const op of ops) {
-          if (op.delayMs && !this.cancelledRuns.has(runId ?? '')) {
+          if (op.delayMs && !batch.cancelled) {
             await new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, op.delayMs);
-              this.pendingDelay = { runId, cancel: () => { clearTimeout(timer); resolve(); } };
+              batch.wake = () => { clearTimeout(timer); resolve(); };
             });
-            this.pendingDelay = null;
+            batch.wake = undefined;
           }
-          if (runId && this.cancelledRuns.has(runId)) {
-            cancelled = true;
-            return;
-          }
+          if (batch.cancelled) return;
           if (session !== this.client) {
             failure = 'CDP 会话已断开或切换';
             return;
@@ -448,10 +467,11 @@ ${source}
             failure = (op.source ?? op.kind) + ' 执行失败：' + (result.error ?? '未知错误');
             return;
           }
-
         }
       } catch (err) {
         failure = String(err);
+      } finally {
+        this.pendingInputs.delete(batch);
       }
     });
     await this.inputChain;
@@ -460,14 +480,17 @@ ${source}
     const queuedMs = Math.max(0, Math.round(startedAt - queuedAt));
     const execMs = Math.max(0, Math.round(finishedAt - startedAt));
     if (failure) return { ok: false, queuedMs, execMs, error: failure };
-    if (cancelled) return { ok: false, cancelled: true, queuedMs, execMs };
+    if (batch.cancelled) return { ok: false, cancelled: true, queuedMs, execMs };
     return { ok: true, queuedMs, execMs };
   }
 
   /** 取消某个 runId 尚未执行的输入（正在执行的手势不中断） */
   cancelInputs(runId: string): void {
-    this.cancelledRuns.add(runId);
-    if (this.pendingDelay?.runId === runId) this.pendingDelay.cancel();
+    for (const batch of this.pendingInputs) {
+      if (batch.runId !== runId) continue;
+      batch.cancelled = true;
+      batch.wake?.();
+    }
   }
 
   /** 重载页面（页面被脚本卡死 / 需要从头开始时的逃生通道） */
@@ -510,9 +533,11 @@ ${source}
     const client = this.client;
     if (!client) return { ok: false, error: 'CDP 未连接' };
     if (!validPoint(from) || !validPoint(to)) return { ok: false, error: '鼠标坐标无效' };
+    const generation = this.generation;
     let pressed = false;
     let position = from;
     const dispatch = async (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', point: Point) => {
+      if (generation !== this.generation && type !== 'mouseReleased') throw Error('游戏页面已重载');
       if (type === 'mousePressed') pressed = true;
       await client.Input.dispatchMouseEvent({
         type,
@@ -525,7 +550,6 @@ ${source}
       });
       if (type === 'mouseReleased') pressed = false;
       position = point;
-
     };
     try {
       await dispatch('mouseMoved', from);
@@ -608,13 +632,15 @@ ${source}
   /** 把 Host 指令转发给 Guest */
   async send(command: GuestCommand): Promise<boolean> {
     const client = this.client;
+    const generation = this.generation;
     if (!client) return false;
     const payload = JSON.stringify(JSON.stringify(command));
     const expression =
       `!!window.${AGENT_GLOBAL} && (window.${AGENT_GLOBAL}.receive(${payload}), true)`;
     try {
       const result = await client.Runtime.evaluate({ expression, returnByValue: true });
-      return !result.exceptionDetails && result.result?.value === true;
+      return client === this.client && generation === this.generation &&
+        !result.exceptionDetails && result.result?.value === true;
     } catch (err) {
       this.cb.log('warn', `指令下发失败：${String(err)}`);
       return false;

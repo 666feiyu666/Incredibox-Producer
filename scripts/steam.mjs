@@ -83,14 +83,23 @@ try {
   await waitFor('等待起播', () => saw('waitingBoundary'));
   send({ type: 'composition:stop', runId });
   await waitFor('停止', () => states.at(-1)?.mode === 'idle');
+  assert.deepEqual(states.at(-1).completion, { runId, reason: 'stop' });
+  const stopped = runId;
   start(composition);
   await waitFor('进入第一轮', () => saw('playing'));
+  send({ type: 'composition:stop', runId: stopped });
+  const audioStart = (await read()).info.audioTime;
   const started = performance.now();
   await waitFor('自然结束', () => states.at(-1)?.mode === 'idle');
-  const seconds = (performance.now() - started) / 1000;
-  assert.ok(Math.abs(seconds - info.loopDuration) < 0.25, '实际轮长 ' + seconds);
-  assert.deepEqual((await read()).stage, stage);
-  console.log(version.label, '版本与时长拦截、等待中停止、整轮静音、舞台回读通过，耗时', seconds.toFixed(3), '秒');
+  assert.deepEqual(states.at(-1).completion, { runId, reason: 'end' });
+  const wallSec = (performance.now() - started) / 1000;
+  const after = await read();
+  const audioSec = after.info.audioTime - audioStart;
+  assert.ok(Math.abs(audioSec - info.loopDuration) < 0.25, '游戏音频轮长 ' + audioSec);
+  assert.deepEqual(after.stage, stage);
+  console.log(version.label, '版本与时长拦截、停止、整轮静音、舞台回读通过，音频时钟',
+    audioSec.toFixed(3), '秒，实际耗时', wallSec.toFixed(3), '秒');
+  if (Math.abs(wallSec - audioSec) >= 0.25) console.warn('游戏音频时钟与系统计时偏差较大，请检查音频设备和窗口状态');
 
   if (process.argv.includes('--gestures')) {
     const occupied = stage.filter(s => s.iconId !== null);

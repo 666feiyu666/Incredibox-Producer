@@ -82,6 +82,18 @@ describe('CDP 串行手势', () => {
     ]);
   });
 
+  it('重注入取消所有旧批次，包括手动操作，释放取消标识', async () => {
+    const { bridge, dispatch } = setup();
+    const old = bridge.executeInputs([{ ...drag, delayMs: 420 }], { runId: 'manual' });
+    const queued = bridge.executeInputs([click], { runId: 'old' });
+    await vi.advanceTimersByTimeAsync(100);
+    bridge.resetGuest();
+    expect(await old).toMatchObject({ cancelled: true });
+    expect(await queued).toMatchObject({ cancelled: true });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await bridge.executeInputs([click], { runId: 'manual' })).toMatchObject({ ok: true });
+  });
+
   it('点击失败时透传错误，后续批次继续执行', async () => {
     const { bridge, dispatch } = setup();
     dispatch.mockRejectedValueOnce(new Error('click failed'));

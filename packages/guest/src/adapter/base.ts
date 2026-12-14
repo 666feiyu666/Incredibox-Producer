@@ -122,6 +122,9 @@ export abstract class BaseAdapter implements GameAdapter, GameAdapterExtras {
     this.config.autoBonus = enabled;
   }
 
+  get gameBlocker(): string | undefined { return undefined; }
+  iconAvailable(_id: number): boolean { return true; }
+
   readGame(): { stage: StageSnapshot; version: number; loopSec: number; ready: boolean; playing: boolean; controlsReady: boolean } | null {
     return null;
   }

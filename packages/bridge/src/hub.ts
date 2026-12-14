@@ -81,7 +81,7 @@ export class Hub {
     }
   }
 
-  private sendTo(socket: WebSocket, event: BridgeEvent): void {
+  sendTo(socket: WebSocket, event: BridgeEvent): void {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(event));
   }
 
@@ -107,6 +107,10 @@ export class Hub {
   }
 
   setGuest(info: GuestInfo | null): void {
+    if (info && this.state.guest && info.injectedAt !== this.state.guest.injectedAt) {
+      // 旧 Host 依赖 guest=null 清除上一次运行的播放头。
+      this.setGuest(null);
+    }
     this.state.guest = info ? { ...info, online: true } : null;
     if (!info) this.state.lastTick = null;
     this.broadcastStatus();
@@ -138,7 +142,10 @@ export class Hub {
   handleGuestMessage(msg: GuestMessage): void {
     switch (msg.type) {
       case 'hello':
+        this.setGuest(msg.info);
+        break;
       case 'status':
+        if (this.state.guest && msg.info.injectedAt !== this.state.guest.injectedAt) break;
         this.setGuest(msg.info);
         break;
       case 'tick':

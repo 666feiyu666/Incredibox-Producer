@@ -6,6 +6,7 @@ import { SERVER_VERSION, type GuestCommand, type GuestMessage, type HostCommand,
 import { CdpManager, type CdpTarget } from './cdp.ts';
 import { parseConfig, type BridgeConfig } from './config.ts';
 import { Hub } from './hub.ts';
+import { GameControl } from './control.ts';
 import { createLibraryApi, LibraryHost } from './library-api.ts';
 import { createStaticHandler } from './static.ts';
 import { findChrome, launchSimulator } from './sim-launcher.ts';
@@ -28,7 +29,7 @@ const library = new LibraryHost(config.library.dir, {
 });
 const libraryApi = createLibraryApi(library);
 
-const guestSockets = new Set<WebSocket>();
+let fallbackGuest: WebSocket | null = null;
 
 const cdp = new CdpManager(
   {
@@ -38,7 +39,16 @@ const cdp = new CdpManager(
     watch: config.watch,
   },
   {
+    onGuestReset() {
+      hub.setGuest(null);
+    },
     onStatus(connected: boolean, detail: { target?: CdpTarget; error?: string }) {
+      if (connected && fallbackGuest) {
+        fallbackGuest.close();
+        fallbackGuest = null;
+        hub.setGuest(null);
+      }
+      if (!connected && !hub.snapshot.cdpConnected && fallbackGuest) return;
       hub.setCdpConnected(connected);
       if (connected && detail.target) {
         hub.log('info', 'bridge', `目标页面：${detail.target.title || detail.target.url}`);
@@ -52,22 +62,21 @@ const cdp = new CdpManager(
         hub.log('warn', 'bridge', 'Guest 传来无法解析的消息');
         return;
       }
-      // 手势执行请求：Guest 算好坐标，Bridge 用真实 CDP 输入执行（真机只认这个）
+      // 重注入时忽略旧实例 dispose 发来的动作和播放状态。
+      if (msg.type !== 'hello' && !hub.snapshot.guest) return;
       if (msg.type === 'input:exec') {
-        void executeInputs(msg.runId, msg.batchId, msg.ops);
+        void control.track(() => executeInputs(msg.runId, msg.batchId, msg.ops));
         return;
       }
       if (msg.type === 'input:cancel') {
         cdp.cancelInputs(msg.runId);
         return;
       }
-      const wasOnline = hub.snapshot.guest !== null;
+      const previous = hub.snapshot.guest?.injectedAt;
       hub.handleGuestMessage(msg);
-      if (msg.type === 'hello' && !wasOnline) {
-        // 新注入 / 重连的 Guest：把当前运行时参数补发过去
+      if (msg.type === 'hello' && previous !== msg.info.injectedAt) {
+        // 只恢复运行参数，旧播放与舞台状态由新实例重新读取。
         void forward({ type: 'options:set', options: hub.runtimeOptions });
-        if (hub.projectRef) void forward({ type: 'project:sync', project: hub.projectRef });
-        hub.broadcastStatus();
       }
     },
     log(level, message) {
@@ -77,23 +86,21 @@ const cdp = new CdpManager(
 );
 
 async function forward(command: GuestCommand): Promise<boolean> {
-  let delivered = false;
-  if (cdp.connected) delivered = await cdp.send(command);
-  const payload = JSON.stringify(command);
-  for (const socket of guestSockets) {
-    if (socket.readyState === socket.OPEN) {
-      socket.send(payload);
-      delivered = true;
-    }
-  }
-  if (!delivered) hub.log('warn', 'bridge', 'Guest 不在线，指令已丢弃');
-  return delivered;
+  if (!hub.snapshot.guest?.online) return false;
+  if (cdp.connected) return cdp.send(command);
+  const socket = fallbackGuest;
+  if (!socket || socket.readyState !== socket.OPEN) return false;
+  return new Promise(resolve => socket.send(JSON.stringify(command), error => resolve(!error)));
 }
 
 /** 执行一批 CDP 输入并把回执送回 Guest */
 async function executeInputs(runId: string, batchId: number, ops: InputOp[]): Promise<void> {
-  const result = await cdp.executeInputs(ops, { runId, batchId });
-  void forward({
+  const guest = hub.snapshot.guest?.injectedAt;
+  const result = control.switching
+    ? { ok: false, error: '版本切换中，已拒绝舞台手势', queuedMs: 0, execMs: 0, cancelled: false }
+    : await cdp.executeInputs(ops, { runId, batchId });
+  if (guest !== hub.snapshot.guest?.injectedAt) return;
+  await forward({
     type: 'input:result',
     runId,
     batchId,
@@ -104,81 +111,7 @@ async function executeInputs(runId: string, batchId: number, ops: InputOp[]): Pr
   });
 }
 
-let switching = false;
-
-async function handleHostCommand(command: HostCommand, socket: WebSocket): Promise<void> {
-  switch (command.type) {
-    case 'version:select': {
-      const base = { versionId: command.versionId, versionIndex: command.versionIndex };
-      if (switching || ['validating', 'preparing', 'waitingBoundary', 'playing', 'stopping'].includes(hub.snapshot.lastTick?.mode ?? '')) {
-        socket.send(JSON.stringify({ type: 'version', state: { ...base, phase: 'error', message: '请先结束当前演奏或版本切换' } }));
-        return;
-      }
-      switching = true;
-      const result = await cdp.selectVersion(command.versionIndex, command.versionId, (state) => {
-        hub.broadcast({ type: 'version', state: { ...base, ...state } });
-      }).finally(() => { switching = false; });
-      hub.broadcast({
-        type: 'version',
-        state: {
-          ...base,
-          phase: result.ok ? 'ready' : 'error',
-          ...(result.detected ? { detected: result.detected } : {}),
-          ...(result.error ? { message: result.error } : {}),
-        },
-      });
-      if (!result.ok) hub.log('error', 'bridge', `切换版本失败：${result.error ?? '未知原因'}`);
-      return;
-    }
-    case 'hello':
-      hub.addHost(socket);
-      return;
-    case 'ping':
-      socket.send(
-        JSON.stringify({ type: 'status', cdpConnected: hub.snapshot.cdpConnected, guest: hub.snapshot.guest }),
-      );
-      return;
-    case 'project:sync':
-      hub.setProject(command.project);
-      await forward(command);
-      return;
-    case 'transport:play':
-      hub.setProject(command.project);
-      if (command.options) hub.setOptions(command.options);
-      await forward(command);
-      return;
-    case 'options:set':
-      hub.setOptions(command.options);
-      await forward(command);
-      return;
-    case 'composition:play':
-      if (switching) {
-        socket.send(JSON.stringify({ type: 'issues', scope: 'composition', runId: command.runId,
-          issues: [{ severity: 'error', code: 'switching', message: '版本切换中，请稍后再试' }] }));
-        return;
-      }
-      // Bridge 保存一份可恢复的草稿；重连后不会自动恢复未确认的演奏
-      hub.setComposition(command.composition);
-      if (command.options) hub.setOptions(command.options);
-      await forward(command);
-      return;
-    case 'composition:stop':
-      await forward(command);
-      return;
-    case 'stage:sync':
-      hub.setProject(command.project);
-      await forward(command);
-      return;
-    case 'transport:stop':
-    case 'stage:clear':
-    case 'probe':
-    case 'adapter:command':
-      await forward(command);
-      return;
-    default:
-      hub.log('warn', 'bridge', `未知 Host 指令：${String((command as { type?: string }).type)}`);
-  }
-}
+const control = new GameControl(hub, cdp, forward);
 
 const serveStatic = createStaticHandler({ simDir: config.simDir, hostDist: config.hostDist });
 
@@ -199,6 +132,10 @@ function readBody(req: import('node:http').IncomingMessage): Promise<string> {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+  const conflict = () => {
+    res.writeHead(409, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: '演奏或舞台操作进行中' }));
+  };
   // 项目库接口（/library*）统一由 library-api 处理，与游戏控制逻辑分开
   if (libraryApi.handle(req, res, url)) return;
   if (url.pathname === '/health') {
@@ -233,6 +170,7 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: false, error: '需要 expr 参数或 POST body' }));
       return;
     }
+    if (control.switching) return conflict();
     const result = await cdp.evaluate(target);
     res.writeHead(result.ok ? 200 : 500, { 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(result));
@@ -250,7 +188,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (url.pathname === '/reload') {
-    const result = await cdp.reload();
+    if (control.busy) return conflict();
+    const result = await control.track(() => cdp.reload());
     res.writeHead(result.ok ? 200 : 500, { 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(result));
     return;
@@ -273,12 +212,13 @@ const server = createServer(async (req, res) => {
       return;
     }
     // 真实鼠标事件：合成 DOM 事件被框架忽略时用它点界面 / 拖音色图标
-    const result =
-      parsed.kind === 'drag' && parsed.from && parsed.to
-          ? await cdp.drag(parsed.from, parsed.to, parsed.steps ?? 12, parsed.holdMs ?? 0)
-          : typeof parsed.x === 'number' && typeof parsed.y === 'number'
-            ? await cdp.click(parsed.x, parsed.y)
-            : { ok: false, error: '需要 {kind:"click",x,y} / {kind:"drag",from,to}' };
+    if (control.busy) return conflict();
+    const result = await control.track(async () =>
+      parsed?.kind === 'drag' && parsed.from && parsed.to
+        ? cdp.drag(parsed.from, parsed.to, parsed.steps ?? 12, parsed.holdMs ?? 0)
+        : typeof parsed?.x === 'number' && typeof parsed.y === 'number'
+          ? cdp.click(parsed.x, parsed.y)
+          : { ok: false, error: '需要 {kind:"click",x,y} / {kind:"drag",from,to}' });
     res.writeHead(result.ok ? 200 : 500, { 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(result));
     return;
@@ -313,7 +253,7 @@ function handleHost(ws: WebSocket): void {
       hub.log('warn', 'bridge', '收到无法解析的 Host 消息');
       return;
     }
-    void handleHostCommand(command, ws);
+    if (command && typeof command.type === 'string') void control.handle(command, ws);
   });
   ws.on('close', () => {
     hub.removeHost(ws);
@@ -323,9 +263,14 @@ function handleHost(ws: WebSocket): void {
 }
 
 function handleGuest(ws: WebSocket): void {
-  guestSockets.add(ws);
+  if (cdp.connected || fallbackGuest) {
+    ws.close(1008, '已有游戏连接');
+    return;
+  }
+  fallbackGuest = ws;
   hub.log('info', 'bridge', 'Guest 通过 WebSocket 兜底通道接入');
   ws.on('message', (data) => {
+    if (ws !== fallbackGuest || cdp.connected) return;
     try {
       hub.handleGuestMessage(JSON.parse(String(data)) as GuestMessage);
     } catch {
@@ -333,7 +278,9 @@ function handleGuest(ws: WebSocket): void {
     }
   });
   ws.on('close', () => {
-    guestSockets.delete(ws);
+    if (ws !== fallbackGuest) return;
+    fallbackGuest = null;
+    hub.setGuest(null);
   });
   ws.on('error', () => undefined);
 }

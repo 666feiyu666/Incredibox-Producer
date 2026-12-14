@@ -476,7 +476,9 @@ export const SIM_CAPABILITIES: DeviceCapabilities = {
 
 /** Steam V1 在可见窗口中的手势预算。退场只等一次，点击和拖动串行。 */
 export const STEAM_EXIT_MS = 425;
-const STEAM_DRAG_SEC = 0.055;
+export const STEAM_DRAG_SEC = 0.055;
+// V1 清空最后一个角色会丢失相位。首次拖放约 0.18s 后起音，不能提前整拍。
+export const STEAM_FIRST_DRAG_LEAD_SEC = 0.15;
 export const DEFAULT_DEVICE_CAPABILITIES: DeviceCapabilities = {
   minActionIntervalSec: 0.025,
   equipPrepWindowSec: STEAM_EXIT_MS / 1000 + 0.025 + STEAM_DRAG_SEC,
@@ -678,6 +680,18 @@ export function planExecution(
       const required = (replacements.length ? STEAM_EXIT_MS / 1000 : 0) +
         (replacements.length + muted.length) * capabilities.minActionIntervalSec +
         equips.length * STEAM_DRAG_SEC;
+      const restart = equips.length > 0 && previousEnd.every(s => s.iconId === null ||
+        replacements.some(change => change.slotIndex === s.slotIndex));
+      if (restart) {
+        const exit = replacements.length ? STEAM_EXIT_MS / 1000 +
+          replacements.length * capabilities.minActionIntervalSec : 0;
+        leadUnits = Math.min(leadUnits, Math.floor((exit + STEAM_FIRST_DRAG_LEAD_SEC) / durationSec * CYCLE_UNITS));
+        if (muted.length) {
+          issues.push({ severity: 'error', code: 'cold-mute', clipId: next.occurrence.clipId,
+            repeatIndex: next.occurrence.repeatIndex, at: 0, slotIndex: muted[0]!.slotIndex,
+            message: '空场首次装载会在静音键启用前起音，请在上一轮保留一个静音角色，或从可听角色开始分轮装载' });
+        }
+      }
       if (equips.length) prepareAt.set(index, CYCLE_UNITS - leadUnits);
       if (required > leadSec + 1e-9 && !transitions.some(t => t.cycleIndex === index && !t.ok)) {
         issues.push({ severity: 'error', code: 'transition-blocked', clipId: next.occurrence.clipId,

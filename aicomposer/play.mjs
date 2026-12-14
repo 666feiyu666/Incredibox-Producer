@@ -10,11 +10,11 @@ const DEFAULT_URL = 'ws://127.0.0.1:9451/host';
 export function playComposition(composition, options = {}) {
   const url = options.url ?? DEFAULT_URL;
   const cycles = composition.clips.reduce((n, clip) => n + clip.repeat, 0);
-  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) :
-    (cycles + 3) * (composition.timing.referenceDurationSec ?? 10) * 1000 +
-    composition.clips.reduce((n, clip) => n + (clip.bonus ? 60000 * clip.repeat : 0), 10000);
+  const explicitTimeout = Number(options.timeoutMs) > 0;
+  const cycleMs = (composition.timing.referenceDurationSec ?? 10) * 1000;
+  const timeoutMs = explicitTimeout ? Number(options.timeoutMs) : cycleMs * 3 + 10000;
   const log = options.log ?? console.log;
-  const runId = `aicomposer-${Date.now().toString(36)}`;
+  const runId = `aicomposer-${crypto.randomUUID()}`;
 
   return new Promise((resolve) => {
     const t0 = Date.now();
@@ -32,6 +32,8 @@ export function playComposition(composition, options = {}) {
     let errors = 0;
     let lateCues = 0;
     let started = false;
+    let injectedAt;
+    let failure;
     let lastBar = -1;
     let timer = null;
 
@@ -52,6 +54,16 @@ export function playComposition(composition, options = {}) {
       resolve({ ok, reason, cues, errors, lateCues });
     };
 
+    // 显式超时是整次请求的上限，默认只检测停滞，避免慢速音频设备误停长工程。
+    const armTimeout = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        log(`[${ts()}] 超时 ${ms}ms，停止演奏`);
+        settle(false, 'timeout');
+      }, ms);
+    };
+    armTimeout(timeoutMs);
+
     ws.on('open', () => {
       log(`[${ts()}] 已连接 Bridge，提交演奏（${cycles} 圈）`);
       ws.send(JSON.stringify({ type: 'composition:play', runId, composition, mode: 'arrange' }));
@@ -65,20 +77,35 @@ export function playComposition(composition, options = {}) {
       } catch {
         return;
       }
-      if ((msg.type === 'welcome' || msg.type === 'status') && !msg.guest) {
-        settle(false, '游戏未连接');
+      if (msg.type === 'welcome' || msg.type === 'status') {
+        if (!msg.guest) return settle(false, '游戏未连接');
+        if (injectedAt !== undefined && injectedAt !== msg.guest.injectedAt) {
+          return settle(false, '游戏控制器已重新连接，请检查舞台后重新播放');
+        }
+        injectedAt = msg.guest.injectedAt;
       } else if (msg.type === 'issues' && msg.runId === runId) {
         const errs = msg.issues.filter((i) => i.severity === 'error');
-        errors = errs.length;
+        errors += errs.length;
         log(`[${ts()}] 问题 ${msg.issues.length} 条（阻塞 ${errs.length}）`);
         for (const e of errs.slice(0, 5)) log(`   ✗ ${e.code}：${e.message}`);
-        if (errors) settle(false, errs[0].message);
+        if (errs.length) {
+          failure = errs[0].message;
+          // 运行期错误之后 Guest 还会取消手势、确认舞台静音。
+          if (!['game-control', 'cleanup'].includes(errs[0].code)) settle(false, failure);
+        }
       } else if (msg.type === 'tick') {
         const s = msg.state;
-        if (s.cursor?.runId && s.cursor.runId !== runId) return;
-        if (!started && s.cursor?.runId !== runId) return;
-        if (s.cursor?.runId === runId) options.onTick?.(s);
-        if (s.mode === 'error' || s.mode === 'stopping') {
+        if (s.completion) {
+          if (s.completion.runId !== runId) return;
+          lateCues = s.lateCues;
+          cues = s.firedCues;
+          log(`[${ts()}] ${s.completion.reason} · ${cues} 条指令，迟到 ${lateCues}，错误 ${errors}`);
+          settle(s.completion.reason === 'end' && errors === 0, failure ?? s.completion.reason);
+          return;
+        }
+        if (s.cursor?.runId !== runId) return;
+        options.onTick?.(s);
+        if (s.mode === 'error') {
           settle(false, s.mode);
           return;
         }
@@ -88,14 +115,12 @@ export function playComposition(composition, options = {}) {
         }
         if (s.playing && s.bar !== lastBar) {
           lastBar = s.bar;
+          if (!explicitTimeout) {
+            const bonus = composition.clips.find(clip => clip.id === s.cursor.clipId)?.bonus;
+            armTimeout(timeoutMs + (bonus ? 65000 : 0));
+          }
           lateCues = s.lateCues ?? lateCues;
           log(`[${ts()}] bar=${s.bar}/${s.totalBars} ${s.cursor?.clipName ?? ''}`);
-        }
-        if (started && s.mode === 'idle') {
-          lateCues = s.lateCues ?? lateCues;
-          cues = s.firedCues ?? cues;
-          log(`[${ts()}] 播放结束：${s.bar} 圈，${cues} 条 cue，迟到 ${lateCues}，错误 ${errors}`);
-          settle(errors === 0, 'end');
         }
       } else if (msg.type === 'cue' && started) {
         cues += 1;
@@ -114,11 +139,5 @@ export function playComposition(composition, options = {}) {
       if (!settled) settle(false, '连接被关闭');
     });
 
-    if (timeoutMs > 0) {
-      timer = setTimeout(() => {
-        log(`[${ts()}] 超时 ${timeoutMs}ms，停止演奏`);
-        settle(false, 'timeout');
-      }, timeoutMs);
-    }
   });
 }

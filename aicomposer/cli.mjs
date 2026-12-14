@@ -128,7 +128,7 @@ function runCheck(args) {
   const warnings = execution.issues.filter((i) => i.severity === 'warning');
 
   console.log(
-    `作品「${parsed.project.title}」：${parsed.project.clips.length} 圈 · ${plan.instructions.length} 条指令 · ` +
+    `作品「${parsed.project.title}」：${parsed.project.clips.length} 个片段 · ${plan.cycles.length} 轮 · ${plan.instructions.length} 条逻辑指令 · ` +
       `${execution.totalDurationSec?.toFixed(2) ?? '?'}s`,
   );
   if (blocking.length > 0) {

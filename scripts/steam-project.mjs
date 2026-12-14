@@ -49,11 +49,13 @@ const result = await playComposition(project, {
   },
 });
 assert.ok(result.ok, result.reason);
+assert.equal(result.reason, 'end');
 assert.deepEqual([...problems], [], '游戏回读与作品不符');
 assert.deepEqual([...verified], plan.cycles.map((_, i) => i + 1), '未完整观测所有轮次');
 await sleep(850);
 const final = (await state()).lastTick;
 assert.equal(final?.mode, 'idle');
+assert.equal(final.completion?.reason, 'end');
 assert.ok(final.observedStage?.every(s => !s.solo && (s.iconId === null || s.muted)), '演奏结束后舞台仍有未静音角色');
 console.log(project.title, '已核对', verified.size, '轮，首末播放状态间隔',
   ((end - starts.get(1)) / 1000).toFixed(3), '秒，结束后舞台已静音');

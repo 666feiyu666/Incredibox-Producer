@@ -172,12 +172,16 @@ export function CycleWorkspace({
   const { arrangeExecution, issues } = useMemo(() => {
     const common = { equipLeadBeats: options.equipLeadBeats };
     const startCycle = plan.cycles.findIndex((cycle) => cycle.occurrence.clipId === selectedClip?.id);
-    const arrangeExecution = planExecution(plan, capabilities, { ...common, startCycle: Math.max(0, startCycle) });
+    const arrangeExecution = planExecution(plan, capabilities, common);
+    const fromSelection = startCycle > 0
+      ? planExecution(plan, capabilities, { ...common, startCycle })
+      : arrangeExecution;
     const single = compileComposition(project, { clipId: selectedClip?.id, maxCycles: 1 });
     return {
       arrangeExecution,
       issues: {
-        arrange: blockingIssues(arrangeExecution.issues)[0]?.message,
+        full: blockingIssues(arrangeExecution.issues)[0]?.message,
+        arrange: blockingIssues(fromSelection.issues)[0]?.message,
         once: blockingIssues(planExecution(single, capabilities, common).issues)[0]?.message,
         loop: blockingIssues(planExecution(single, capabilities, { ...common, loop: true }).issues)[0]?.message,
       },
@@ -187,6 +191,8 @@ export function CycleWorkspace({
   const tick = bridge.tick;
   const waiting = tick?.mode === 'validating' || tick?.mode === 'preparing' || tick?.mode === 'waitingBoundary';
   const active = waiting || tick?.mode === 'playing';
+  const stopping = tick?.mode === 'stopping';
+  const stageBusy = active || switching || stopping;
   const cursor = tick?.cursor ?? null;
   const lastFailure = tick?.mode === 'error' ? blockingIssues(bridge.issues)[0]?.message : null;
 
@@ -194,7 +200,7 @@ export function CycleWorkspace({
     if (!preset) return `作品版本 ${project.versionId} 无法识别，请重新选择游戏版本`;
     if (!guest) return '游戏未连接，连接后才能试听或演奏';
     if (real) {
-      if (!guest.gameReady || !game) return '请打开游戏的混音舞台，保持窗口可见并关闭遮罩';
+      if (!guest.gameReady || !game) return guest.gameBlocker ?? '请打开游戏的混音舞台，保持窗口可见并关闭遮罩';
       if (game.id !== preset.id) return `当前游戏为 ${game.label}，作品为 ${preset.label}，请统一版本`;
       if (guest.clockSource === 'override') return '请在校准面板将循环时长覆盖设为 0';
       if (mismatched) return `游戏循环为 ${measuredSec?.toFixed(3)}s，与作品时长不符，请重新采用`;
@@ -204,10 +210,12 @@ export function CycleWorkspace({
     return null;
   }, [guest, real, game, preset, mismatched, measuredSec, project, selectedClip]);
   const storyBlocked = store.isEmpty || !store.canEdit;
-  const playDisabled = storyBlocked || active || switching || tick?.mode === 'stopping' || !!problem;
+  const playDisabled = storyBlocked || stageBusy || !!problem;
+  const playbackNotice = problem ?? (lastFailure ? `上次播放失败 · ${lastFailure}` : null)
+    ?? (issues.full ? `整曲播放受阻 · ${issues.full}` : null);
 
   const sendPlay = useCallback(
-    (mode: CompositionPlayMode) => {
+    (mode: CompositionPlayMode | 'full') => {
       if (playDisabled || issues[mode]) return;
       const snapshot = cloneComposition(store.project);
       const runId = nextRunId();
@@ -216,8 +224,8 @@ export function CycleWorkspace({
         type: 'composition:play',
         runId,
         composition: snapshot,
-        mode,
-        ...(selectedClip ? { startClipId: selectedClip.id } : {}),
+        mode: mode === 'full' ? 'arrange' : mode,
+        ...(mode !== 'full' && selectedClip ? { startClipId: selectedClip.id } : {}),
         options,
       });
     },
@@ -225,9 +233,10 @@ export function CycleWorkspace({
   );
 
   const stop = useCallback(() => {
-    bridge.send({ type: 'composition:stop' });
+    if (!active) return;
+    bridge.send({ type: 'composition:stop', ...(cursor?.runId ? { runId: cursor.runId } : {}) });
     playingSnapshot.current = null;
-  }, [bridge]);
+  }, [active, bridge, cursor?.runId]);
 
   // ---- 编辑接线：每次调用 = 一次用户动作 = 一次撤销 ----
   const updateMutes = useCallback(
@@ -287,8 +296,9 @@ export function CycleWorkspace({
   // ---- 键盘 ----
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (event.defaultPrevented || event.isComposing) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]')) return;
       const meta = event.ctrlKey || event.metaKey;
       if (meta && event.key.toLowerCase() === 'z') {
         event.preventDefault();
@@ -302,6 +312,8 @@ export function CycleWorkspace({
         return;
       }
       if (event.code === 'Space') {
+        if (meta || event.altKey || event.shiftKey) return;
+        if (target instanceof Element && target.closest('button, [role="button"], a[href]')) return;
         event.preventDefault();
         if (event.repeat) return;
         if (active) stop();
@@ -547,11 +559,22 @@ export function CycleWorkspace({
         >
           ⏵ 从此片段播放
         </Button>
+        <Button
+          disabled={playDisabled || !!issues.full}
+          onClick={() => sendPlay('full')}
+          title={problem ?? issues.full ?? '从第一个片段开始，播放到作品结尾'}
+        >
+          ▶ 整曲播放
+        </Button>
         <Button variant={active ? 'danger' : 'default'} disabled={!active} onClick={stop}>
           ⏹ 停止
         </Button>
         <span className="mx-0.5 h-5 w-px bg-slate-800" />
-        <Button onClick={() => bridge.send({ type: 'stage:clear' })} disabled={!bridge.guest || switching} title="清空游戏舞台（会暂时失去循环时钟）">
+        <Button
+          onClick={() => bridge.send({ type: 'stage:clear' })}
+          disabled={!guest || stageBusy || (real && !guest.gameReady)}
+          title="停止演奏后可清空游戏舞台（会暂时失去循环时钟）"
+        >
           ⌫ 清空舞台
         </Button>
         {showSwitch && (
@@ -559,7 +582,7 @@ export function CycleWorkspace({
             <span id="switch-warning" className="text-[11px] text-amber-300">切换版本会清空当前游戏舞台</span>
             <Button
               aria-describedby="switch-warning"
-              disabled={active || switching || tick?.mode === 'stopping'}
+              disabled={stageBusy}
               onClick={() => {
                 setBanner(null);
                 if (!bridge.send({ type: 'version:select', versionId: preset.id, versionIndex: targetVersion - 1 })) {
@@ -584,7 +607,8 @@ export function CycleWorkspace({
               {tick?.mode === 'validating' ? '校验中' : tick?.mode === 'preparing' ? '准备角色' : '等待循环开始'}
             </Badge>
           )}
-          {cursor && (
+          {stopping && <span role="status" className="text-amber-300">正在等待游戏完成舞台操作…</span>}
+          {active && cursor && (
             <>
               <Badge tone="cyan">
                 播放：{cursor.clipName ?? cursor.clipId} · 第 {cursor.repeatIndex + 1}/{cursor.repeatCount} 次
@@ -596,9 +620,9 @@ export function CycleWorkspace({
           )}
           {tick && <span>循环内 {Math.round((tick.progress ?? 0) * 100)}%</span>}
           {dirtyWhilePlaying && <Badge tone="amber">修改将在下次播放生效</Badge>}
-          {!active && !switching && (problem || lastFailure || issues.arrange) && (
-            <span className="max-w-[420px] truncate text-rose-300" title={problem ?? lastFailure ?? issues.arrange}>
-              {problem ?? (lastFailure ? `上次播放失败 · ${lastFailure}` : `从此片段播放受阻 · ${issues.arrange}`)}
+          {!stageBusy && playbackNotice && (
+            <span className="max-w-[420px] truncate text-rose-300" title={playbackNotice}>
+              {playbackNotice}
             </span>
           )}
         </div>
@@ -714,7 +738,7 @@ export function CycleWorkspace({
             <span className={cx((tick?.lateCues ?? 0) > 0 && 'text-amber-400')}>迟到 {tick?.lateCues ?? 0}</span>
             <span>循环时钟 {guest?.hasLoopClock ? '已捕获' : '未捕获'}</span>
             <span>时钟 {bridge.guest?.clockSource ?? '—'}</span>
-            <span className="ml-auto">空格：播放/停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</span>
+            <span className="ml-auto">空格 从此片段播放/停止 · Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</span>
             {store.lastLabel && <span className="text-slate-600">最近操作：{store.lastLabel}</span>}
           </footer>
         </section>

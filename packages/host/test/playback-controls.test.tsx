@@ -18,22 +18,24 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.clearAllMocks();
+  document.body.appendChild(container);
   root = createRoot(container);
   store.project = emptyComposition({ versionId: 'V1_Alpha', clips: [emptyClip()] });
 });
 
 afterEach(() => {
   act(() => root.unmount());
+  container.remove();
   vi.unstubAllGlobals();
 });
 
 function render(
   guest: Partial<GuestInfo> = {}, mode: PlaybackState['mode'] = 'idle', equipLeadBeats = 1,
-  version: BridgeApi['version'] = null,
+  version: BridgeApi['version'] = null, runId?: string,
 ) {
   const bridge = {
     guest: { adapterKind: 'dom', gameVersion: 1, gameReady: true, gameLoopSec: 5.333, ...guest },
-    tick: { mode }, send, version, connected: true,
+    tick: { mode, cursor: runId ? { runId, repeatIndex: 0, cycleIndex: 0 } : undefined }, send, version, connected: true,
   } as unknown as BridgeApi;
   act(() => root.render(
     <CycleWorkspace bridge={bridge} options={{ ...DEFAULT_RUNTIME_OPTIONS, equipLeadBeats }} onOptions={() => {}} />,
@@ -77,8 +79,54 @@ it('错版、舞台不可用及参考时长失配时，空格与按钮均不播�
 it('等待循环时可按停止或空格取消', () => {
   render({}, 'waitingBoundary');
   button('停止').click();
+  render({}, 'playing', 1, null, 'current-run');
   space();
-  expect(send.mock.calls).toEqual([[{ type: 'composition:stop' }], [{ type: 'composition:stop' }]]);
+  expect(send.mock.calls).toEqual([[{ type: 'composition:stop' }], [{ type: 'composition:stop', runId: 'current-run' }]]);
+});
+
+it('空格长按、输入法组合、表单或按钮焦点不触发播放快捷键', () => {
+  store.project.timing = { confirmed: true, source: 'manual', referenceDurationSec: 5.333 };
+  render();
+  for (const init of [{ repeat: true }, { isComposing: true }, { ctrlKey: true }]) {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', ...init }));
+  }
+  for (const selector of ['input', 'select', 'button']) {
+    const element = container.querySelector<HTMLElement>(selector)!;
+    element.focus();
+    const key = new KeyboardEvent('keydown', { code: 'Space', bubbles: true, cancelable: true });
+    element.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(false);
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('舞台不可用或演奏时不能清空，收尾期间锁定操作，结束后才可再次清空', () => {
+  store.project.timing = { confirmed: true, source: 'manual', referenceDurationSec: 5.333 };
+  render({ gameReady: false });
+  expect(button('清空舞台').disabled).toBe(true);
+  render({}, 'playing');
+  expect(button('清空舞台').disabled).toBe(true);
+  render({}, 'stopping');
+  expect(container.textContent).toContain('正在等待游戏完成舞台操作');
+  for (const label of ['停止', '试听一次', '循环试听', '从此片段播放', '整曲播放', '清空舞台']) {
+    expect(button(label).disabled).toBe(true);
+  }
+  space();
+  expect(send).not.toHaveBeenCalled();
+  render();
+  button('清空舞台').click();
+  expect(send).toHaveBeenCalledWith({ type: 'stage:clear' });
+});
+
+it('选中后续片段时整曲播放仍从首轮开始', () => {
+  store.project.clips = [emptyClip('首段'), emptyClip('尾段')];
+  store.project.timing = { confirmed: true, source: 'manual', referenceDurationSec: 5.333 };
+  render();
+  act(() => button('尾段').click());
+  button('整曲播放').click();
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'composition:play', mode: 'arrange' }));
+  expect(send.mock.calls[0]).toHaveLength(1);
+  expect(send.mock.calls[0]!.at(0)).not.toHaveProperty('startClipId');
 });
 
 it('明确提示清空舞台，用户点击后才请求切换，切换期间锁定播放和重复请求', () => {
@@ -130,6 +178,7 @@ it('按提前量与选中的起播轮次检查转场，单片段试听不受后�
   expect(button('循环试听').disabled).toBe(false);
   act(() => button('下一段').click());
   expect(button('从此片段播放').disabled).toBe(false);
+  expect(button('整曲播放').disabled).toBe(true);
   space();
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'composition:play', startClipId: second.id }));
 });

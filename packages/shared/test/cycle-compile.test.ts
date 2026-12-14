@@ -360,6 +360,18 @@ describe('独奏编译', () => {
 });
 
 describe('Steam 循环边界', () => {
+  it('全空后按首次拖放对齐，拦截静音键尚未启用时的静音请求', () => {
+    const gap = clipWith([], { id: 'gap' });
+    const next = clipWith([[0, 0]], { id: 'next' });
+    const project = composition([gap, next], 5.3333);
+    expect(planExecution(compileComposition(project)).prepareAt.get(1)).toBe(972);
+    next.slots[0]!.muteRanges = [{ start: 0, end: 500 }];
+    const plan = compileComposition(project);
+    expect(planExecution(plan).issues).toContainEqual(expect.objectContaining({ code: 'cold-mute', clipId: 'next' }));
+    expect(planExecution(plan, SIM_CAPABILITIES).blocking).toBe(false);
+    expect(planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { startCycle: 1 }).blocking).toBe(false);
+  });
+
   it('最后八分之一内的静音事件保留精确位置', () => {
     const p = clipWith([[0, 0]], { mutes: { 0: [{ start: 975, end: 1000 }] } });
     const project = composition([p]);
@@ -368,8 +380,8 @@ describe('Steam 循环边界', () => {
   });
 
   it('提前量受静音尾段限制，保留尾音', () => {
-    const p = clipWith([[0, 0]], { id: 'p', mutes: { 0: [{ start: 900, end: 1000 }] } });
-    const q = clipWith([[0, 3]], { id: 'q' });
+    const p = clipWith([[0, 0], [1, 1]], { id: 'p', mutes: { 0: [{ start: 900, end: 1000 }] } });
+    const q = clipWith([[0, 3], [1, 1]], { id: 'q' });
     const plan = compileComposition(composition([p, q]));
     expect(planExecution(plan).blocking).toBe(false);
     expect(planExecution(plan).prepareAt.get(1)).toBe(900);

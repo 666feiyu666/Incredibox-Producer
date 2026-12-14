@@ -38,12 +38,29 @@ export class DomAdapter extends BaseAdapter {
     return this.steam.read(this.ensureSlots())?.stage ?? null;
   }
 
+  override iconAvailable(id: number): boolean {
+    const icon = this.ensureIcons()[id];
+    return !!icon && !icon.classList.contains('griser') && this.steam.iconAvailable(id);
+  }
+
+  override get gameBlocker(): string | undefined {
+    if (document.hidden) return '请保持游戏窗口可见';
+    if (document.querySelector('.pause #lock-pause')) return '游戏已暂停，请在游戏中继续';
+    if (document.querySelector('.mode-random')) return '请先退出游戏的随机模式';
+    if (document.querySelector('.mode-watch, .mode-replay')) return '请先退出游戏回放';
+    if (document.querySelector('#cnt-record.fadeIn')) return '请先结束游戏内录制';
+    if (document.querySelector('#box-bt.open')) return '请收起游戏顶部菜单';
+    if (this.isBonusPlaying()) return '请等待 Bonus 播放结束';
+    if (document.querySelector('#lock-all.show')) return '请等待游戏过场结束';
+    return undefined;
+  }
+
   override readGame() {
     const slots = this.ensureSlots();
     const game = this.steam.read(slots);
     if (!game) return null;
     this.clock.setExpectedDuration(game.loopSec);
-    game.ready &&= !document.hidden && !this.isBonusPlaying() && this.ensureIcons().length === ICON_COUNT &&
+    game.ready &&= !this.gameBlocker && this.ensureIcons().length === ICON_COUNT &&
       slots.every(slot => {
         const { x, y } = rectCenter(slot);
         return isVisible(slot) && slot.contains(document.elementFromPoint(x, y));
@@ -52,8 +69,9 @@ export class DomAdapter extends BaseAdapter {
   }
 
   private submit(ops: InputOp[]): boolean {
-    if (document.hidden || !this.emitInput(ops)) {
-      this.markError('游戏窗口不可见或 Bridge 未连接', ops[0]?.source ?? 'input');
+    const blocked = this.gameBlocker;
+    if (blocked || !this.emitInput(ops)) {
+      this.markError(blocked ?? 'Bridge 未连接', ops[0]?.source ?? 'input');
       return false;
     }
     return true;
@@ -150,10 +168,17 @@ export class DomAdapter extends BaseAdapter {
     this.bonusTimer = window.setTimeout(poll, BONUS_POLL_MS);
   }
 
+  override setAutoBonus(enabled: boolean): void {
+    super.setAutoBonus(enabled);
+    if (!enabled) {
+      if (this.bonusTimer !== null) window.clearTimeout(this.bonusTimer);
+      this.bonusTimer = null;
+      this.bonusWatchUntil = 0;
+    }
+  }
+
   override dispose(): void {
-    if (this.bonusTimer !== null) window.clearTimeout(this.bonusTimer);
-    this.bonusTimer = null;
-    this.bonusWatchUntil = 0;
+    this.setAutoBonus(false);
     super.dispose();
   }
 
@@ -164,8 +189,8 @@ export class DomAdapter extends BaseAdapter {
       this.log('warn', '当前舞台没有就绪的 bonus 按钮');
       return false;
     }
-    this.log('success', `触发游戏 bonus（${button.id || 'bonus'}）`);
-    return this.clickElement(button, 'bonus');
+    const { x, y } = rectCenter(button);
+    return button.contains(document.elementFromPoint(x, y)) && this.clickElement(button, 'bonus');
   }
 
   /** 是否正在播放 bonus 动画（.video.show） */

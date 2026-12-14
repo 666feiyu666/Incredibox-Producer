@@ -46,6 +46,12 @@ export class ExternalApiAdapter extends BaseAdapter {
     return api && typeof api === 'object' ? (api as ExternalGameApi) : null;
   }
 
+  override get gameBlocker(): string | undefined {
+    const api = this.api();
+    return api && [api.equip, api.clear, api.setMute, api.setSolo].every(fn => typeof fn === 'function')
+      ? undefined : '所选控制接口不可用，请检查适配器设置';
+  }
+
   private gameClock() {
     try {
       return this.api()?.getClock?.() ?? null;

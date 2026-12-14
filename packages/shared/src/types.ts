@@ -193,6 +193,8 @@ export interface PlaybackState {
   firedCues: number;
   lateCues: number;
   slots: StageSnapshot;
+  /** 已清理完毕的运行，CLI 据此区分自然结束、取消和异常。 */
+  completion?: { runId: string; reason: 'end' | 'stop' | 'error' };
   /** 游戏内是否真的有循环在跑 */
   gamePlaying: boolean;
   clockSource: ClockSource;
@@ -239,6 +241,7 @@ export interface GuestInfo {
   gameVersion?: number;
   gameLoopSec?: number;
   gameReady?: boolean;
+  gameBlocker?: string;
   clockSource: ClockSource;
   hasLoopClock: boolean;
   playing: boolean;
