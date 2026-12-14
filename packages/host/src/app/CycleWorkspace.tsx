@@ -22,7 +22,6 @@ import {
   setSlotMode,
   setSlotMuteRanges,
   setSoloRanges,
-  setTitle,
   setVersionId,
   type CompositionPlayMode,
   type CycleComposition,
@@ -33,13 +32,9 @@ import {
   type RuntimeOptions,
   type ValidationIssue,
 } from '@ic/shared';
-import { LogPanel, ProbePanel, ProjectsPanel, Settings, SidePanel, type SideTab } from '../components/SidePanel.tsx';
+import { Settings, SidePanel } from '../components/SidePanel.tsx';
 import {
-  ConflictPanel,
-  EmptyLibraryPanel,
-  LibraryImportDialog,
-  LibraryLoadingPanel,
-  LibraryUnavailablePanel,
+  WorkspaceStatus,
   saveStateLabel,
   saveStateTone,
 } from '../components/ProjectStatus.tsx';
@@ -47,7 +42,7 @@ import { Glyph } from '../components/Glyph.tsx';
 import { Arrangement, SongMap } from '../components/Arrangement.tsx';
 import { CycleEditor, type EditorTool } from '../components/CycleEditor.tsx';
 import { Badge, Button, NumberInput, Panel, Select, cx } from '../components/ui.tsx';
-import { useCycleProject } from './useCycleProject.ts';
+import type { CycleProjectStore } from './useCycleProject.ts';
 import type { BridgeApi } from './useBridge.ts';
 
 let runSeq = 0;
@@ -72,9 +67,6 @@ function IssueList({ issues, project, onLocate }: {
   project: CycleComposition;
   onLocate: (id: string) => void;
 }) {
-  if (issues.length === 0) {
-    return <div className="px-3 py-2 text-[11px] text-emerald-400/80">没有发现问题</div>;
-  }
   return (
     <div className="space-y-1 p-2">
       {issues.map((issue, index) => {
@@ -93,7 +85,6 @@ function IssueList({ issues, project, onLocate }: {
               <Badge tone={issue.severity === 'error' ? 'rose' : 'amber'}>
                 {issue.severity === 'error' ? '阻塞' : '提示'}
               </Badge>
-              <code className="text-[9.5px] text-slate-500">{issue.code}</code>
               {issue.clipId && <button type="button" className="ml-auto truncate text-cyan-200 underline underline-offset-4"
                 onClick={() => onLocate(issue.clipId!)}>{location || '定位片段'}</button>}
             </div>
@@ -105,33 +96,26 @@ function IssueList({ issues, project, onLocate }: {
   );
 }
 
-export function CycleWorkspace({
-  bridge,
-  options,
-  onOptions,
-}: {
+export interface EditorPosition {
+  clipId: string | null;
+  tool: EditorTool;
+  snap: boolean;
+}
+
+export function CycleWorkspace({ bridge, options, onOptions, store, position, onBack }: {
   bridge: BridgeApi;
   options: RuntimeOptions;
   onOptions: (patch: Partial<RuntimeOptions>) => void;
+  store: CycleProjectStore;
+  position?: EditorPosition;
+  onBack: (position: EditorPosition) => void;
 }) {
-  const store = useCycleProject(bridge.libraryEvent);
   const { project } = store;
-
-  // Bridge 重连后若项目库仍不可用，自动重试一次读取（不必手动点重试）
-  const wasConnectedRef = useRef(false);
-  useEffect(() => {
-    if (bridge.connected && !wasConnectedRef.current && store.loadState !== 'ready') {
-      void store.retryLoad();
-    }
-    wasConnectedRef.current = bridge.connected;
-  }, [bridge.connected, store.loadState, store.retryLoad]);
-  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
-  const [tool, setTool] = useState<EditorTool>('select');
-  const [snap, setSnap] = useState(true);
-  const [tab, setTab] = useState<SideTab>('projects');
-  const [panelOpen, setPanelOpen] = useState(false);
-  const openTab = (next: SideTab) => { setTab(next); setPanelOpen(true); };
-  const locateClip = (id: string) => { setSelectedClipId(id); setPanelOpen(false); };
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(position?.clipId ?? null);
+  const [tool, setTool] = useState<EditorTool>(position?.tool ?? 'select');
+  const [snap, setSnap] = useState(position?.snap ?? true);
+  const [panel, setPanel] = useState<'settings' | 'inspect' | null>(null);
+  const locateClip = (id: string) => { setSelectedClipId(id); setPanel(null); };
   const [banner, setBanner] = useState<{ tone: 'cyan' | 'rose' | 'amber'; text: string } | null>(null);
   const timeEdit = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -142,6 +126,13 @@ export function CycleWorkspace({
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
   }, []);
+  useEffect(() => {
+    if (bridge.error) {
+      setBanner({ tone: 'rose', text: bridge.error });
+      bridge.clearError();
+    }
+  }, [bridge.error, bridge.clearError]);
+
   const [durationInput, setDurationInput] = useState<string>('');
   const playingSnapshot = useRef<string | null>(null);
 
@@ -156,7 +147,6 @@ export function CycleWorkspace({
   const showSwitch = real && preset && targetVersion > 0 && game?.id !== preset.id;
   const measuredSec = real && (!guest.gameReady || game?.id !== project.versionId) ? null : gameDuration(guest);
   const mismatched = durationMismatch(durationSec, measuredSec);
-  const createProject = () => store.createProject(game?.id);
 
   useEffect(() => {
     if (version?.phase === 'error') {
@@ -218,15 +208,14 @@ export function CycleWorkspace({
     if (real) {
       if (!guest.gameReady || !game) return guest.gameBlocker ?? '请进入游戏混音舞台并关闭遮罩';
       if (game.id !== preset.id) return `当前游戏为 ${game.label}，作品为 ${preset.label}，请统一版本`;
-      if (guest.clockSource === 'override') return '请在校准面板将循环时长覆盖设为 0';
+      if (guest.clockSource === 'override') return '请在设置中将循环时长覆盖设为 0';
       if (mismatched) return `游戏循环为 ${measuredSec?.toFixed(3)}s，与作品时长不符，请重新采用`;
     }
     if (!selectedClip) return '请先添加片段';
     if (!project.timing.confirmed) return '请先在顶部采用循环时长';
     return null;
   }, [guest, real, game, preset, mismatched, measuredSec, project, selectedClip]);
-  const storyBlocked = store.isEmpty || !store.canEdit;
-  const playDisabled = storyBlocked || stageBusy || !!problem;
+  const playDisabled = stageBusy || !!problem;
   const playbackNotice = (guest ? problem : null) ?? (lastFailure ? `上次播放失败 · ${lastFailure}` : null)
     ?? (issues.full ? `整曲播放受阻 · ${issues.full}` : null);
 
@@ -350,101 +339,26 @@ export function CycleWorkspace({
     <div className="producer">
       <header className="studio-header">
         <div className="wordmark"><Glyph name="wave" size={27} /><span>Incredibox <b>Producer</b></span></div>
-        <Button variant="ghost" onClick={() => openTab('projects')} title="切换项目与管理项目库">
-          <Glyph name="folder" />项目库
+        <Button variant="ghost" onClick={() => onBack({ clipId: selectedClip?.id ?? null, tool, snap })}>
+          <Glyph name="back" />工程库
         </Button>
-        {!storyBlocked && <>
-          <label className="work-title">
-            <input aria-label="作品名称" value={project.title}
-              onChange={e => store.update(p => setTitle(p, e.target.value), '作品标题')} placeholder="作品名称" />
-            <Glyph name="edit" size={14} />
-          </label>
+        <strong className="editing-title" title={project.title}>{project.title || '未命名作品'}</strong>
           <span className={cx('save-label', 'tone-' + saveStateTone(store.saveState))}>
             {store.saveState === 'saved' && <Glyph name="check" size={14} />}{saveStateLabel(store.saveState)}
           </span>
-        </>}
         <div className="head-tools">
           <span className="connection" title={problem ?? '游戏已连接'} data-ready={!!guest && (!real || !!guest.gameReady)}>
             <i />{guest ? `游戏 ${game?.label ?? guest.adapterKind}` : bridge.connected ? '游戏未连接' : 'Bridge 未连接'}
           </span>
-          <Button variant="ghost" onClick={async () => {
-            const outcome = await store.importFromFile();
-            setBanner({ tone: outcome.ok ? 'cyan' : 'rose', text: outcome.message });
-          }}><Glyph name="upload" />导入</Button>
           <Button variant="ghost" onClick={store.exportJson} disabled={store.isEmpty}><Glyph name="download" />导出</Button>
-          <Button variant="ghost" onClick={() => openTab('settings')} title="运行设置、校准与诊断">
+          <Button variant="ghost" onClick={() => setPanel('settings')} title="播放设置">
             <Glyph name="settings" />设置
           </Button>
         </div>
       </header>
 
-      {store.conflict && (
-        <ConflictPanel
-          conflict={store.conflict}
-          draftDiff={store.draftDiff}
-          onExportDraft={store.exportJson}
-          onMerge={store.mergeDraftIntoLatest}
-          onReload={store.reloadLatest}
-          onResult={report}
-        />
-      )}
+      <WorkspaceStatus store={store} banner={banner} onClose={() => setBanner(null)} onResult={report} />
 
-      {(store.saveError || store.draftError || store.availability || (store.saveState === 'draft' && !store.saveError) || banner) && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900/70 px-3 py-1.5 text-[11px]">
-          {store.availability && store.canEdit && (
-            <span className="flex items-center gap-2">
-              <Badge tone="rose">项目库</Badge>
-              <span className="text-rose-200">{store.availability.message}</span>
-              <Button variant="ghost" onClick={store.retrySave}>
-                重连
-              </Button>
-            </span>
-          )}
-          {store.draftError && (
-            <span className="flex items-center gap-2">
-              <Badge tone="rose">草稿</Badge>
-              <span className="text-rose-200">{store.draftError}</span>
-            </span>
-          )}
-          {store.saveState === 'draft' && !store.saveError && (
-            <span className="flex items-center gap-2">
-              <Badge tone="amber">草稿</Badge>
-              <span className="text-slate-300">
-                {store.draftAvailable
-                  ? '编辑已保存在浏览器草稿，等目录回执后显示「已保存到项目目录」'
-                  : '浏览器不支持 IndexedDB：草稿只在内存里，请及时导出备份'}
-              </span>
-            </span>
-          )}
-          {store.saveError && (
-            <span className="flex items-center gap-2">
-              <Badge tone="rose">保存</Badge>
-              <span className="text-rose-200">{store.saveError}</span>
-              <Button variant="ghost" onClick={store.retrySave}>
-                重试
-              </Button>
-              <Button variant="ghost" onClick={store.exportJson}>
-                导出当前作品
-              </Button>
-              <Button variant="ghost" onClick={store.exportLibrary}>
-                导出整库
-              </Button>
-            </span>
-          )}
-          {banner && (
-            <span className="flex items-center gap-2">
-              <Badge tone={banner.tone}>{banner.tone === 'rose' ? '错误' : banner.tone === 'amber' ? '提示' : '完成'}</Badge>
-              <span className="text-slate-300">{banner.text}</span>
-              <Button variant="ghost" onClick={() => setBanner(null)}>
-                关闭
-              </Button>
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* 传输条：空库与读取失败时没有可播放的作品 */}
-      {!storyBlocked && <>
       <div className="transport">
         <div className="play-group">
           <Button variant="primary" disabled={playDisabled || !!issues.arrange} onClick={() => sendPlay('arrange')}
@@ -563,42 +477,8 @@ export function CycleWorkspace({
           )}
         </div>
       </div>}
-      </>}
 
       <div className="studio-body">
-        {store.loadState === 'loading' ? (
-          <section className="flex min-w-0 flex-1 flex-col">
-            <LibraryLoadingPanel />
-          </section>
-        ) : store.availability && !store.canEdit ? (
-          <section className="flex min-w-0 flex-1 flex-col overflow-auto">
-            <LibraryUnavailablePanel
-              availability={store.availability}
-              recoveries={store.recoveries}
-              onRetry={store.retryLoad}
-              onDownloadRaw={store.downloadManifestRaw}
-              onRebuild={store.rebuildEmptyLibrary}
-              onPreviewRecovery={store.previewRecovery}
-              onRestoreRecovery={store.restoreRecovery}
-              onDeleteRecovery={store.deleteRecovery}
-              onResult={report}
-            />
-          </section>
-        ) : store.isEmpty ? (
-          <section className="flex min-w-0 flex-1 flex-col">
-            <EmptyLibraryPanel
-              location={store.location}
-              onCreate={createProject}
-              onImportComposition={() => void store.importFromFile().then(report)}
-              onImportLibrary={() =>
-                void store.importLibraryFromFile().then((outcome) =>
-                  report({ ok: outcome.status === 'preview', message: outcome.message }),
-                )
-              }
-              onExportLibrary={store.exportLibrary}
-            />
-          </section>
-        ) : (
         <div className="studio">
           <Arrangement key={store.currentProjectId} project={project} cycles={plan.cycles}
             selectedClipId={selectedClip?.id ?? null} playingId={cursor?.clipId ?? undefined}
@@ -688,56 +568,25 @@ export function CycleWorkspace({
             </> : <div className="empty-composition">使用「新建片段」开始编排，空作品也可以保存。</div>}
           </main>
           <footer className="studio-footer">
-            <button type="button" onClick={() => openTab('inspect')} className={issues.full ? 'text-rose-300' : ''}>
+            <button type="button" onClick={() => setPanel('inspect')} className={issues.full ? 'text-rose-300' : ''}>
               <Glyph name={issues.full ? 'search' : 'check'} />{issues.full ? '查看阻塞' : '转场检查'}
               {arrangeExecution.issues.length > 0 && ` (${arrangeExecution.issues.length})`}
             </button>
             <span>{guest?.hasLoopClock ? '已捕获循环时钟' : '等待循环时钟'}</span>
-            <span>指令 {tick?.firedCues ?? 0}</span>
-            <span className={cx((tick?.lateCues ?? 0) > 0 && 'text-amber-400')}>迟到 {tick?.lateCues ?? 0}</span>
             {store.lastLabel && <span className="last-change">{store.lastLabel}</span>}
             <span className="key-help"><kbd>空格</kbd> 从此片段播放 / 停止</span>
           </footer>
         </div>
-        )}
-        {panelOpen && <SidePanel tab={tab} onTab={setTab} onClose={() => setPanelOpen(false)}
+        {panel && <SidePanel title={panel === 'settings' ? '播放设置' : '转场检查'} onClose={() => setPanel(null)}
           onStop={active ? stop : undefined} notice={banner?.text}>
-          {tab === 'projects' && (
-            <ProjectsPanel
-              projects={store.projects}
-              currentProjectId={store.currentProjectId}
-              onCreate={() => { createProject(); setPanelOpen(false); }}
-              onOpen={id => { store.openProject(id); setPanelOpen(false); }}
-              onDelete={store.deleteProject}
-              onDuplicate={store.duplicateProject}
-              onRename={store.renameProject}
-              onReorder={store.reorderProjects}
-              onExportLibrary={store.exportLibrary}
-              onImportLibrary={async () => {
-                const outcome = await store.importLibraryFromFile();
-                if (outcome.status === 'preview') setPanelOpen(false);
-                report({ ok: outcome.status === 'preview', message: outcome.message });
-              }}
-              location={store.location}
-              recoveries={store.recoveries}
-              onPreviewRecovery={store.previewRecovery}
-              onRestoreRecovery={store.restoreRecovery}
-              libraryUndo={store.libraryUndo}
-              onUndoLibraryOp={store.undoLibraryOp}
-              onResult={report}
-              onPreviewCleanup={store.previewCleanup}
-              onCleanup={store.runCleanup}
-              otherDraftCount={store.otherDraftCount}
-              onDeleteRecovery={store.deleteRecovery}
-              onClearLocalDrafts={store.clearLocalDrafts}
-            />
-          )}
-          {tab === 'inspect' && (
+          {panel === 'inspect' && (
             <div className="flex min-h-0 flex-1 flex-col gap-2">
-              <Panel title="问题" bodyClassName="overflow-auto">
-                <IssueList issues={arrangeExecution.issues} project={project} onLocate={locateClip} />
-              </Panel>
-              <Panel title="转场检查" bodyClassName="overflow-auto p-2 text-[10.5px] text-slate-400">
+              {arrangeExecution.issues.length > 0 && (
+                <Panel title="问题" bodyClassName="overflow-auto">
+                  <IssueList issues={arrangeExecution.issues} project={project} onLocate={locateClip} />
+                </Panel>
+              )}
+              <Panel title="角色变化" bodyClassName="overflow-auto p-2 text-[10.5px] text-slate-400">
                 {arrangeExecution.transitions.filter((t) => t.kind !== 'same').length === 0 ? (
                   <div className="px-1 py-1 text-emerald-400/80">相邻循环之间没有需要换装的转场</div>
                 ) : (
@@ -749,32 +598,17 @@ export function CycleWorkspace({
                         <span>
                           第 {t.cycleIndex + 1} 轮 · 槽位 {t.slotIndex + 1} · {{ prepare: '装载', clear: '撤下', reuse: '换槽', replace: '换装', same: '沿用' }[t.kind]}
                         </span>
-                        <Badge tone={t.ok ? 'cyan' : 'rose'}>{t.ok ? '可执行' : '阻塞'}</Badge>
+                        {!t.ok && <Badge tone="rose">阻塞</Badge>}
                       </button>
                     ))
                 )}
               </Panel>
             </div>
           )}
-          {tab === 'settings' && (
-            <Settings options={options} onOptions={onOptions} guest={bridge.guest} onProbe={() => bridge.send({ type: 'probe' })} />
-          )}
-          {tab === 'log' && <LogPanel logs={bridge.logs} />}
-          {tab === 'probe' && <ProbePanel report={bridge.probe} onRefresh={() => bridge.send({ type: 'probe' })} />}
+          {panel === 'settings' && <Settings options={options} onOptions={onOptions} />}
         </SidePanel>}
       </div>
 
-      {store.libraryImport && (
-        <LibraryImportDialog
-          preview={store.libraryImport}
-          onConfirm={async () => {
-            const result = await store.confirmLibraryImport();
-            report(result);
-            return result;
-          }}
-          onCancel={store.cancelLibraryImport}
-        />
-      )}
     </div>
   );
 }

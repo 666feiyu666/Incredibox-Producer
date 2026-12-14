@@ -1,4 +1,6 @@
 const paths = {
+  back: 'm10 5-7 7 7 7M3 12h18',
+  forward: 'm14 5 7 7-7 7M3 12h18',
   wave: 'M2 10v4m4-9v14M10 2v20m4-15v10m4-13v16m4-11v6',
   folder: 'M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z',
   add: 'M5 12h14M12 5v14',

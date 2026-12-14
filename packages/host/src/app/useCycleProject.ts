@@ -11,7 +11,6 @@ import {
   inspectLibrary,
   normalizeComposition,
   parseComposition,
-  recoveryReasonLabel,
   removeProject as removeProjectRecord,
   renameProject as renameProjectRecord,
   reorderProjects as reorderProjectRecords,
@@ -19,11 +18,11 @@ import {
   serializeComposition,
   serializeLibrary,
   setCurrentProject,
-  setTitle,
+  compositionDurationSec,
+  totalCycleCount,
   updateProject,
   type CheckpointReason,
   type CycleComposition,
-  type LibraryProjectIssue,
   type LibraryProjectPayload,
   type LibrarySnapshotResponse,
   type ProjectLibrary,
@@ -42,7 +41,7 @@ const EMPTY_COMPOSITION = emptyComposition();
 // 对外类型
 // ---------------------------------------------------------------------------
 
-/** 保存状态覆盖作品内容与库操作（docs/editor.md「保存、恢复与导入反馈」） */
+/** 保存状态覆盖作品内容与库操作（docs/editor.md「保存与恢复」） */
 export type SaveState = 'clean' | 'pending' | 'saving' | 'saved' | 'draft' | 'failed' | 'conflict' | 'blocked';
 
 /** 首屏读取项目库的状态 */
@@ -57,59 +56,28 @@ export interface ProjectSummary {
   projectId: string;
   title: string;
   versionId: string;
+  clipCount: number;
+  cycles: number;
+  durationSec: number | null;
   updatedAt: number;
 }
-
-export type ImportOutcome = ActionResult;
 
 /** 目录主库不可用：展示原因并允许重试，不当作空库 */
 export interface LibraryAvailability {
   reason: string;
   message: string;
   root: string | null;
+  /** 清单可读但内容不完整时，恢复仍须校验该清单的修订。 */
+  revision?: number;
+}
+
+export function needsRepair(availability: { reason: string }) {
+  return ['invalid-manifest', 'incomplete-library', 'needs-recovery'].includes(availability.reason);
 }
 
 export interface ConflictState {
   message: string;
   storedRevision: number;
-}
-
-export interface LibraryImportPreview {
-  fileName: string;
-  projectCount: number;
-  titles: string[];
-  currentTitle: string | null;
-  /** 将被替换的现有项目数 */
-  replacedCount: number;
-  /** 解析结果；确认后按它提交 */
-  library: ProjectLibrary;
-}
-
-export type LibraryImportOutcome =
-  | { status: 'cancelled'; message: string }
-  | { status: 'invalid'; message: string; issues: LibraryProjectIssue[] }
-  | { status: 'preview'; message: string; preview: LibraryImportPreview };
-
-export interface RecoveryPreview {
-  id: string;
-  reasonLabel: string;
-  createdAt: number;
-  projectCount: number;
-  titles: string[];
-  revision: number;
-}
-
-export type RecoveryPreviewOutcome =
-  | { ok: true; message: string; preview: RecoveryPreview }
-  | { ok: false; message: string };
-
-export interface CleanupPreview {
-  ok: boolean;
-  message: string;
-  count: number;
-  bytes: number;
-  /** 逐版本明细（清理前确认用） */
-  items: Array<{ projectId: string; contentRevision: number; bytes: number }>;
 }
 
 /** 草稿与目录内容的逐项目差异（恢复草稿时展示） */
@@ -167,45 +135,32 @@ export interface CycleProjectStore {
   mergeDraftIntoLatest: () => Promise<ActionResult>;
   reloadLatest: () => Promise<ActionResult>;
   /** 导入导出 */
-  importFromFile: () => Promise<ImportOutcome>;
+  importFromFile: () => Promise<ActionResult | null>;
   exportJson: () => void;
+  exportProject: (id: string) => void;
   exportLibrary: () => void;
-  libraryImport: LibraryImportPreview | null;
-  importLibraryFromFile: () => Promise<LibraryImportOutcome>;
-  confirmLibraryImport: () => Promise<ActionResult>;
-  cancelLibraryImport: () => void;
   /** 恢复点 */
   recoveries: RecoveryEntry[];
-  refreshRecoveries: () => void;
-  previewRecovery: (id: string) => Promise<RecoveryPreviewOutcome>;
+  previewRecovery: (id: string) => Promise<ActionResult>;
   restoreRecovery: (id: string) => Promise<ActionResult>;
-  /** 历史版本清理：先统计，再显式删除（Bridge 会在写锁内重新核对引用） */
-  previewCleanup: () => Promise<CleanupPreview>;
-  runCleanup: () => Promise<ActionResult>;
-  /** 删除一条恢复记录（显式清理） */
-  deleteRecovery: (id: string) => Promise<ActionResult>;
   /** 下载目录里的清单原文（读取失败时的人工备份） */
   downloadManifestRaw: () => Promise<ActionResult>;
   /** 读取失败后的受控重建：原清单先备份，作品文件保持不动 */
   rebuildEmptyLibrary: () => Promise<ActionResult>;
-  /** 同一库其他标签页的未同步草稿数量（只提示，不自动应用） */
-  otherDraftCount: number;
   /** 草稿与目录内容的差异（恢复草稿且目录已前进时给出） */
   draftDiff: DraftDiff | null;
-  /** 清除本机草稿（含其他标签页），用于显式清理 */
-  clearLocalDrafts: () => Promise<ActionResult>;
   /** 最近几次自己发起的提交标识（调试与集成测试用） */
   ownOperationIds: string[];
   /** 采用实测/手填的循环时长（保留区间相对位置） */
   adoptDuration: (durationSec: number, source?: 'measured' | 'manual') => void;
   /** 项目库操作 */
-  createProject: (gameVersionId?: string) => void;
+  createProject: (gameVersionId?: string, title?: string) => string;
   openProject: (projectId: string) => void;
   deleteProject: (projectId: string) => ActionResult;
   duplicateProject: (projectId: string) => void;
   reorderProjects: (fromIndex: number, toIndex: number) => void;
   renameProject: (projectId: string, title: string) => void;
-  /** 库操作撤销窗口（删除 / 排序 / 非当前项目改名） */
+  /** 库操作撤销窗口（删除 / 排序 / 改名） */
   libraryUndo: { label: string } | null;
   undoLibraryOp: () => void;
   /** 主库位置（绝对目录 + 库身份） */
@@ -227,8 +182,13 @@ interface DraftState {
   seq: number;
   /** 已经提交成功的变更序号 */
   savedSeq: number;
-  /** 下一次提交要写的恢复点（删除 / 整库替换） */
+  /** 下一次提交要写的恢复点（删除前） */
   pendingCheckpoint: CheckpointReason | null;
+}
+
+interface LibraryUndo {
+  label: string;
+  revert: (latest: ProjectLibrary) => ProjectLibrary;
 }
 
 interface StackState {
@@ -327,12 +287,6 @@ function downloadJson(text: string, fileName: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 function safeFileName(title: string): string {
   return title.replace(/[\\/:*?"<>|]/g, '_') || 'composition';
 }
@@ -356,7 +310,6 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   const draftTimerRef = useRef<number | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [draftAvailable] = useState(draftStore.available);
-  const [otherDraftCount, setOtherDraftCount] = useState(0);
   const [draftDiff, setDraftDiff] = useState<DraftDiff | null>(null);
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
   const [stack, setStack] = useState<StackState>(EMPTY_STACK);
@@ -365,8 +318,7 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   const [saveState, setSaveState] = useState<SaveState>('clean');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictState | null>(null);
-  const [libraryImport, setLibraryImport] = useState<LibraryImportPreview | null>(null);
-  const [libraryUndo, setLibraryUndo] = useState<{ label: string; library: ProjectLibrary } | null>(null);
+  const [libraryUndo, setLibraryUndo] = useState<LibraryUndo | null>(null);
   const [recoveries, setRecoveries] = useState<RecoveryEntry[]>([]);
   const [location, setLocation] = useState<LibraryLocation | null>(null);
 
@@ -375,7 +327,6 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   const stackRef = useRef(stack);
   const availabilityRef = useRef(availability);
   const conflictRef = useRef(conflict);
-  const libraryImportRef = useRef(libraryImport);
   const libraryUndoRef = useRef(libraryUndo);
   const loadStateRef = useRef(loadState);
   const timerRef = useRef<number | null>(null);
@@ -414,11 +365,7 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     conflictRef.current = next;
     setConflict(next);
   }, []);
-  const setImport = useCallback((next: LibraryImportPreview | null) => {
-    libraryImportRef.current = next;
-    setLibraryImport(next);
-  }, []);
-  const setUndo = useCallback((next: { label: string; library: ProjectLibrary } | null) => {
+  const setUndo = useCallback((next: LibraryUndo | null) => {
     libraryUndoRef.current = next;
     setLibraryUndo(next);
   }, []);
@@ -458,12 +405,16 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     [draftStore],
   );
 
-  const refreshRecoveries = useCallback(() => {
-    void (async () => {
-      const result = await client.recoveries();
-      if (result.ok) setRecoveries(result.list.entries);
-    })();
-  }, [client]);
+  // 故障时才读取可恢复的记录，日常打开和保存只访问工程本身。
+  useEffect(() => {
+    if (saveState !== 'blocked' || !availability || !needsRepair(availability)) return;
+    let active = true;
+    setRecoveries([]);
+    void client.recoveries().then(result => {
+      if (active && result.ok) setRecoveries(result.list.entries);
+    });
+    return () => { active = false; };
+  }, [client, saveState, availability]);
 
   const project = useMemo(() => getCurrentProject(draft.library)?.composition ?? EMPTY_COMPOSITION, [draft.library]);
   const projectRef = useRef(project);
@@ -514,6 +465,7 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       const current = draftRef.current;
       const upToDate = current.seq === snapshot.seq;
       // 记下这次提交过的内容，下次只传变化的项目
+      savedContentRef.current.clear();
       for (const project of snapshot.library.projects) {
         savedContentRef.current.set(project.projectId, serializeComposition(project.composition));
       }
@@ -537,7 +489,6 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       setSaveState(upToDate ? 'saved' : 'pending');
       // 拿到对应修订的回执后才清草稿
       if (upToDate) clearDraft(snapshot.libraryId);
-      refreshRecoveries();
       // 提交期间又有新编辑：这些变更仍待提交，立刻再排一次
       if (!upToDate) scheduleRef.current();
       return { ok: true, message: outcome.maintenance ?? `已提交修订 ${outcome.revision}` };
@@ -567,7 +518,7 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     const message = `${outcome.message ?? '提交失败'}（草稿仍在内存里，可重试或导出备份）`;
     setSaveError(message);
     return { ok: false, message };
-  }, [applyDraft, clearDraft, client, refreshRecoveries, setAvailabilityState, setConflictState, setLoadStateState]);
+  }, [applyDraft, clearDraft, client, setAvailabilityState, setConflictState, setLoadStateState]);
 
   const scheduleSave = useCallback(
     (delay = SAVE_DEBOUNCE_MS) => {
@@ -610,6 +561,7 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   const adoptSnapshot = useCallback(
     (snapshot: LibrarySnapshotResponse) => {
       const library = libraryFromSnapshot(snapshot);
+      setUndo(null);
       applyDraft({
         library,
         libraryId: snapshot.libraryId,
@@ -642,14 +594,15 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
         library,
       });
     },
-    [applyDraft, applyStack, clearDraft, draftStore, setConflictState],
+    [applyDraft, applyStack, clearDraft, draftStore, setConflictState, setUndo],
   );
 
   const loadLibrary = useCallback(async (): Promise<ActionResult> => {
     const result = await client.load();
     if (!result.ok) {
       // S5：Bridge 不可用时用最近一次读到的库打开界面，编辑继续落在浏览器草稿里
-      const cached = await draftStore.loadLatestLibrary();
+      // 清单损坏或缺失时直接展示恢复入口，不能用其他目录的缓存掩盖故障。
+      const cached = needsRepair(result) ? null : await draftStore.loadLatestLibrary();
       if (cached) {
         applyDraft({
           library: cached.library,
@@ -685,8 +638,9 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       const first = result.snapshot.issues[0]!;
       setAvailabilityState({
         reason: 'incomplete-library',
-        message: `项目库里有 ${result.snapshot.issues.length} 个作品无法校验：${first.message}（普通提交已暂停，可用恢复点或重建处理）`,
+        message: `有 ${result.snapshot.issues.length} 个工程无法读取，${first.message}`,
         root: result.snapshot.root,
+        revision: result.snapshot.revision,
       });
       setLoadStateState('unavailable');
       setSaveState('blocked');
@@ -694,9 +648,6 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     }
     setAvailabilityState(null);
     setLoadStateState('ready');
-
-    const others = await draftStore.listOthers(result.snapshot.libraryId, sessionIdRef.current);
-    setOtherDraftCount(others.length);
 
     // 本机草稿：目录里没有对应提交时优先恢复，避免刷新丢掉最后一次编辑
     const draftRecord = await draftStore.load(result.snapshot.libraryId, sessionIdRef.current);
@@ -725,7 +676,6 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
         pendingCheckpoint: null,
       });
       applyStack(stackFor(draftLib, '恢复草稿'));
-      refreshRecoveries();
 
       if (draftRecord.baseRevision === result.snapshot.revision) {
         // 目录没前进：草稿的基准仍然有效，直接提交
@@ -744,7 +694,6 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     }
 
     adoptSnapshot(result.snapshot);
-    refreshRecoveries();
     return { ok: true, message: `已读取项目库（修订 ${result.snapshot.revision}）` };
   }, [
     adoptSnapshot,
@@ -752,7 +701,6 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     applyStack,
     client,
     draftStore,
-    refreshRecoveries,
     runSave,
     setAvailabilityState,
     setConflictState,
@@ -912,96 +860,58 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   }, [changeEvent, loadLibrary, setConflictState]);
 
   // ---- 导出 ----
-  const exportJson = useCallback(() => {
-    const current = projectRef.current;
-    downloadJson(serializeComposition(current), `${safeFileName(current.title)}.v2.json`);
+  const exportProject = useCallback((id: string) => {
+    const item = getProject(draftRef.current.library, id);
+    if (item) downloadJson(serializeComposition(item.composition), `${safeFileName(item.composition.title)}.v2.json`);
   }, []);
+
+  const exportJson = useCallback(() => {
+    const id = draftRef.current.library.currentProjectId;
+    if (id) exportProject(id);
+  }, [exportProject]);
 
   const exportLibrary = useCallback(() => {
     downloadJson(serializeLibrary(draftRef.current.library), 'ib-composer-library.json');
   }, []);
 
-  // ---- 载入 ----
-  const loadCompositionFile = async (): Promise<
-    { ok: true; project: CycleComposition } | { ok: false; message: string } | null
-  > => {
+  // 单工程与旧库文件共用导入入口。先完整校验，再一次性追加为新工程。
+  const importFromFile = useCallback(async (): Promise<ActionResult | null> => {
+    const libraryId = draftRef.current.libraryId;
     const file = await pickJsonFile();
     if (!file) return null;
-    let parsed: unknown;
+    if (draftRef.current.libraryId !== libraryId || !libraryId || (availabilityRef.current && needsRepair(availabilityRef.current))) {
+      return { ok: false, message: '工程库已切换，请重新导入' };
+    }
+    let raw: unknown;
     try {
-      parsed = JSON.parse(file.text);
-    } catch (err) {
-      return { ok: false, message: `导入失败：不是合法 JSON（${String(err)}）` };
+      raw = JSON.parse(file.text);
+    } catch {
+      return { ok: false, message: `无法读取「${file.name}」，请检查 JSON 格式` };
     }
-    const result = parseComposition(parsed);
-    if (!result.ok) return { ok: false, message: result.message };
-    return { ok: true, project: result.project };
-  };
-
-  const importFromFile = useCallback(async (): Promise<ImportOutcome> => {
-    const loaded = await loadCompositionFile();
-    if (!loaded) return { ok: false, message: '没有选择文件' };
-    if (!loaded.ok) return { ok: false, message: loaded.message };
-    const { library } = addProject(draftRef.current.library, loaded.project);
-    applyStack(stackFor(library, '导入作品'));
-    applyChange(library);
-    return { ok: true, message: `已把「${loaded.project.title}」加入项目库：草稿已加入，等待提交到项目目录` };
-  }, [applyChange, applyStack]);
-
-  const importLibraryFromFile = useCallback(async (): Promise<LibraryImportOutcome> => {
-    const file = await pickJsonFile();
-    if (!file) return { status: 'cancelled', message: '没有选择文件，项目库未改变' };
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(file.text);
-    } catch (err) {
-      return { status: 'invalid', message: `导入失败：不是合法 JSON（${String(err)}）`, issues: [] };
+    let library = draftRef.current.library;
+    let message: string;
+    if (raw && typeof raw === 'object' && 'projects' in raw) {
+      const result = inspectLibrary(raw);
+      if (result.kind !== 'ok' || !result.library) {
+        return { ok: false, message: result.issues[0]?.message ?? result.message ?? '工程文件无效' };
+      }
+      const source = result.library;
+      if (!source.projects.length) return { ok: false, message: '文件中没有可导入的工程' };
+      for (const item of source.projects) {
+        library = addProject(library, item.composition, { makeCurrent: item.projectId === source.currentProjectId }).library;
+      }
+      message = `已导入 ${source.projects.length} 个工程`;
+    } else {
+      const result = parseComposition(raw);
+      if (!result.ok) return { ok: false, message: result.message };
+      library = addProject(library, result.project).library;
+      message = `已导入「${result.project.title || '未命名作品'}」`;
     }
-    const inspection = inspectLibrary(parsed);
-    if (inspection.kind !== 'ok' || !inspection.library) {
-      return {
-        status: 'invalid',
-        message: `导入失败：${inspection.message ?? '项目库不合法'}（现有项目库与草稿未改变）`,
-        issues: inspection.issues,
-      };
-    }
-    const library = inspection.library;
-    const preview: LibraryImportPreview = {
-      fileName: file.name,
-      projectCount: library.projects.length,
-      titles: library.projects.slice(0, 5).map((p) => p.composition.title || '未命名作品'),
-      currentTitle: getCurrentProject(library)?.composition.title ?? null,
-      replacedCount: draftRef.current.library.projects.length,
-      library,
-    };
-    setImport(preview);
-    return {
-      status: 'preview',
-      message: `已校验「${file.name}」：${library.projects.length} 个项目，确认后将替换当前 ${preview.replacedCount} 个项目`,
-      preview,
-    };
-  }, [setImport]);
-
-  const confirmLibraryImport = useCallback(async (): Promise<ActionResult> => {
-    const preview = libraryImportRef.current;
-    if (!preview) return { ok: false, message: '没有待确认的整库导入' };
-    const previous = draftRef.current;
-    // 整体替换：先按新库标脏并带恢复点提交，提交成功后才保留新库
-    applyChange(preview.library, { checkpoint: 'before-replace' });
-    const result = await runSave();
-    if (!result.ok) {
-      applyDraft(previous);
-      setSaveState('failed');
-      return { ok: false, message: `整库替换未提交：${result.message}（原库与草稿保持不变）` };
-    }
-    setImport(null);
-    applyStack(stackFor(preview.library, '导入项目库'));
     setUndo(null);
-    refreshRecoveries();
-    return { ok: true, message: `已替换为「${preview.fileName}」的 ${preview.library.projects.length} 个项目` };
-  }, [applyChange, applyDraft, applyStack, refreshRecoveries, runSave, setImport, setUndo]);
-
-  const cancelLibraryImport = useCallback(() => setImport(null), [setImport]);
+    applyStack(stackFor(library, '导入工程'));
+    applyChange(library);
+    return { ok: true, message };
+  }, [applyChange, applyStack, setUndo]);
 
   // ---- 冲突处理 ----
   const mergeDraftIntoLatest = useCallback(async (): Promise<ActionResult> => {
@@ -1036,9 +946,8 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     } else {
       return { ok: false, message: `合入已提交到目录，但重新读取失败：${reloaded.message}` };
     }
-    refreshRecoveries();
     return { ok: true, message: '本地草稿已作为新项目保存到最新项目库' };
-  }, [adoptSnapshot, client, refreshRecoveries, rememberOperation, setLoadStateState]);
+  }, [adoptSnapshot, client, rememberOperation, setLoadStateState]);
 
   const reloadLatest = useCallback(async (): Promise<ActionResult> => {
     // 明确放弃本地变更：先等草稿删完，否则重新加载会把草稿又恢复回来
@@ -1054,69 +963,28 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   }, [draftStore, loadLibrary]);
 
   // ---- 恢复点 ----
-  const previewRecovery = useCallback(
-    async (id: string): Promise<RecoveryPreviewOutcome> => {
-      const result = await client.recovery(id);
-      if (!result.ok) return { ok: false, message: result.message };
-      const { entry, projects, issues } = result.detail;
-      if (issues.length > 0) {
-        return { ok: false, message: `恢复记录里有无法校验的作品：${issues[0]!.message}` };
-      }
-      return {
-        ok: true,
-        message: `恢复点包含 ${entry.projectCount} 个项目`,
-        preview: {
-          id,
-          reasonLabel: recoveryReasonLabel(entry.reason),
-          createdAt: entry.createdAt,
-          projectCount: entry.projectCount,
-          titles: projects.slice(0, 5).map((project) => project.title ?? '未命名作品'),
-          revision: entry.revision,
-        },
-      };
-    },
-    [client],
-  );
+  const previewRecovery = useCallback(async (id: string): Promise<ActionResult> => {
+    const result = await client.recovery(id);
+    if (!result.ok) return result;
+    const { projects, issues } = result.detail;
+    if (issues.length) return { ok: false, message: issues[0]!.message };
+    const names = projects.slice(0, 5).map(p => p.title || '未命名作品').join('、');
+    return { ok: true, message: projects.length > 5 ? names + '…' : names || '空工程库' };
+  }, [client]);
 
-  const restoreRecovery = useCallback(
-    async (id: string): Promise<ActionResult> => {
-      const result = await client.restore({
-        recoveryId: id,
-        baseRevision: draftRef.current.baseRevision,
-        operationId: newOperationId(),
-      });
-      if (!result.ok) return { ok: false, message: `恢复未提交：${result.message}` };
-      const reloaded = await client.load();
-      if (!reloaded.ok) {
-        setAvailabilityState({ reason: reloaded.reason, message: reloaded.message, root: reloaded.root ?? null });
-        setLoadStateState('unavailable');
-        return { ok: false, message: `恢复已提交，但重新读取失败：${reloaded.message}` };
-      }
-      adoptSnapshot(reloaded.snapshot);
-      setLoadStateState('ready');
-      refreshRecoveries();
-      return { ok: true, message: result.message };
-    },
-    [adoptSnapshot, client, refreshRecoveries, setAvailabilityState, setLoadStateState],
-  );
-
-  const deleteRecovery = useCallback(
-    async (id: string): Promise<ActionResult> => {
-      const result = await client.deleteRecovery(id);
-      if (!result.ok) return { ok: false, message: result.message ?? '删除恢复记录失败' };
-      refreshRecoveries();
-      return { ok: true, message: '已删除该恢复记录（当前清单与作品不受影响）' };
-    },
-    [client, refreshRecoveries],
-  );
-
-  const clearLocalDrafts = useCallback(async (): Promise<ActionResult> => {
-    const libraryId = draftRef.current.libraryId;
-    if (!libraryId) return { ok: false, message: '还没有读取到项目库，没有可清除的草稿' };
-    const result = await draftStore.clearLibrary(libraryId);
-    setOtherDraftCount(0);
-    return { ok: true, message: `已清除本机草稿 ${result.removed} 份（目录里的已提交作品不受影响）` };
-  }, [draftStore]);
+  const restoreRecovery = useCallback(async (recoveryId: string): Promise<ActionResult> => {
+    const draft = draftRef.current;
+    if (!availabilityRef.current || draft.seq !== draft.savedSeq || savingRef.current || conflictRef.current) {
+      return { ok: false, message: '工程库状态已变化，请重新读取' };
+    }
+    const operationId = newOperationId();
+    rememberOperation(operationId);
+    const baseRevision = availabilityRef.current.revision ?? draft.baseRevision;
+    const result = await client.restore({ recoveryId, baseRevision, operationId });
+    if (!result.ok) return { ok: false, message: result.message ?? '恢复失败' };
+    const loaded = await loadLibrary();
+    return loaded.ok ? { ok: true, message: '工程库已恢复' } : loaded;
+  }, [client, loadLibrary, rememberOperation]);
 
   const downloadManifestRaw = useCallback(async (): Promise<ActionResult> => {
     const result = await client.manifestRaw();
@@ -1132,39 +1000,11 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
     // 旧库的草稿不再指向新库：清掉，避免下次打开又被恢复
     if (previousLibraryId) clearDraft(previousLibraryId);
     const loaded = await loadLibrary();
-    refreshRecoveries();
     return {
       ok: true,
       message: loaded.ok ? `${result.message}（已读取新库）` : `${result.message}，但重新读取失败：${loaded.message}`,
     };
-  }, [clearDraft, client, loadLibrary, refreshRecoveries]);
-
-  const previewCleanup = useCallback(async (): Promise<CleanupPreview> => {
-    const result = await client.unreferenced();
-    if (!result.ok) return { ok: false, message: result.message, count: 0, bytes: 0, items: [] };
-    return {
-      ok: true,
-      message:
-        result.revisions.length === 0
-          ? '没有可清理的历史版本（当前清单与恢复记录引用的文件都保留）'
-          : `可清理 ${result.revisions.length} 个历史版本（${formatBytes(result.bytes)}）`,
-      count: result.revisions.length,
-      bytes: result.bytes,
-      items: result.revisions.map((revision) => ({
-        projectId: revision.projectId,
-        contentRevision: revision.contentRevision,
-        bytes: revision.bytes,
-      })),
-    };
-  }, [client]);
-
-  const runCleanup = useCallback(async (): Promise<ActionResult> => {
-    const result = await client.cleanup({ dryRun: false });
-    if (!result.ok) return { ok: false, message: result.message ?? '清理失败：现有文件保持不变' };
-    if (result.deleted === 0) return { ok: true, message: '没有可清理的历史版本' };
-    refreshRecoveries();
-    return { ok: true, message: `已清理 ${result.deleted} 个历史版本（${formatBytes(result.bytes)}）` };
-  }, [client, refreshRecoveries]);
+  }, [clearDraft, client, loadLibrary]);
 
   const retrySave = useCallback(() => {
     if (availabilityRef.current) {
@@ -1190,20 +1030,22 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
   );
 
   // ---- 项目库操作 ----
-  const createProject = useCallback((gameVersionId?: string) => {
+  const createProject = useCallback((gameVersionId?: string, title?: string) => {
     const library = draftRef.current.library;
     const current = getCurrentProject(library);
     const versionId = gameVersionId ?? current?.composition.versionId ?? 'SIM_Test';
-    const { library: next } = addProject(
+    const { library: next, projectId } = addProject(
       library,
       emptyComposition({
         versionId,
+        ...(title?.trim() ? { title: title.trim() } : {}),
         ...(current?.composition.versionId === versionId ? { timing: current.composition.timing } : {}),
       }),
     );
     applyStack(stackFor(next, '新建项目'));
     applyChange(next);
     setUndo(null);
+    return projectId;
   }, [applyChange, applyStack, setUndo]);
 
   const openProject = useCallback(
@@ -1225,11 +1067,20 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       const record = getProject(library, projectId);
       if (!record) return { ok: false, message: '项目不存在' };
       const next = removeProjectRecord(library, projectId);
-      setUndo({ label: `删除「${record.composition.title || '未命名作品'}」`, library });
+      const index = library.projects.indexOf(record);
+      setUndo({
+        label: `删除「${record.composition.title || '未命名作品'}」`,
+        revert: latest => {
+          if (getProject(latest, projectId)) return latest;
+          const projects = [...latest.projects];
+          projects.splice(index, 0, record);
+          return { ...latest, projects, currentProjectId: latest.currentProjectId ?? projectId };
+        },
+      });
       if (next.currentProjectId !== library.currentProjectId) applyStack(stackFor(next, '删除项目'));
       // 提交时由 Bridge 在事务里先写「删除前」恢复点
       applyChange(next, { checkpoint: 'before-delete' });
-      return { ok: true, message: `已删除「${record.composition.title || '未命名作品'}」，可在项目面板撤销` };
+      return { ok: true, message: `已删除「${record.composition.title || '未命名作品'}」，可撤销` };
     },
     [applyChange, applyStack, setUndo],
   );
@@ -1239,8 +1090,13 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       const library = draftRef.current.library;
       const { library: next, projectId: newId } = duplicateProjectRecord(library, projectId);
       if (newId === projectId) return;
-      applyStack(stackFor(next, '复制项目'));
-      applyChange(next);
+      const name = getProject(library, projectId)!.composition.title || '未命名作品';
+      const titles = new Set(library.projects.map(p => p.composition.title));
+      let title = name + ' 副本';
+      for (let n = 2; titles.has(title); n++) title = name + ' 副本 ' + n;
+      const copy = renameProjectRecord(next, newId, title);
+      applyStack(stackFor(copy, '复制项目'));
+      applyChange(copy);
       setUndo(null);
     },
     [applyChange, applyStack, setUndo],
@@ -1251,43 +1107,45 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       const library = draftRef.current.library;
       const next = reorderProjectRecords(library, fromIndex, toIndex);
       if (next === library) return;
-      setUndo({ label: '调整项目顺序', library });
+      const moved = library.projects[fromIndex]!.projectId;
+      setUndo({ label: '调整工程顺序', revert: latest =>
+        reorderProjectRecords(latest, latest.projects.findIndex(p => p.projectId === moved), fromIndex) });
       applyChange(next);
     },
     [applyChange, setUndo],
   );
 
-  const renameProject = useCallback(
-    (projectId: string, title: string) => {
-      const library = draftRef.current.library;
-      if (projectId === library.currentProjectId) {
-        // 当前项目改名进入作品撤销栈
-        update((p) => setTitle(p, title), '改名');
-        return;
-      }
-      const next = renameProjectRecord(library, projectId, title);
-      if (next === library) return;
-      setUndo({ label: `改名「${title}」`, library });
-      applyChange(next);
-    },
-    [applyChange, setUndo, update],
-  );
+  // 库操作只改变自己的目标。编辑历史中的作品名称同步更新，避免撤销片段时改回旧名。
+  const applyLibraryEdit = useCallback((next: ProjectLibrary) => {
+    const before = getCurrentProject(draftRef.current.library);
+    const after = getCurrentProject(next);
+    if (before?.projectId !== after?.projectId) {
+      applyStack(stackFor(next));
+    } else if (after && before?.composition.title !== after.composition.title) {
+      const history = stackRef.current;
+      applyStack({ ...history, items: history.items.map(item => ({ ...item, title: after.composition.title })) });
+    }
+    applyChange(next);
+  }, [applyChange, applyStack]);
+
+  const renameProject = useCallback((projectId: string, title: string) => {
+    const library = draftRef.current.library;
+    const previous = getProject(library, projectId)?.composition.title;
+    if (!title.trim() || previous === undefined || previous === title.trim()) return;
+    setUndo({ label: `改名为「${title.trim()}」`,
+      revert: latest => renameProjectRecord(latest, projectId, previous) });
+    applyLibraryEdit(renameProjectRecord(library, projectId, title.trim()));
+  }, [applyLibraryEdit, setUndo]);
 
   const undoLibraryOp = useCallback(() => {
-    const undoState = libraryUndoRef.current;
-    if (!undoState) return;
+    const op = libraryUndoRef.current;
+    if (!op) return;
     setUndo(null);
-    const restored = undoState.library;
-    const before = getCurrentProject(draftRef.current.library);
-    const after = getCurrentProject(restored);
-    if (!before || !after || before.projectId !== after.projectId) {
-      applyStack(stackFor(restored));
-    }
-    applyChange(restored);
-  }, [applyChange, applyStack, setUndo]);
+    applyLibraryEdit(op.revert(draftRef.current.library));
+  }, [applyLibraryEdit, setUndo]);
 
   /** 读到过项目库就允许继续编辑：Bridge 暂时不可用时由浏览器草稿兜底 */
-  const canEdit = loadState === 'ready' || draft.libraryId !== '';
+  const canEdit = !!draft.libraryId && saveState !== 'blocked';
 
   const projects = useMemo<ProjectSummary[]>(
     () =>
@@ -1295,6 +1153,9 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
         projectId: p.projectId,
         title: p.composition.title,
         versionId: p.composition.versionId,
+        clipCount: p.composition.clips.length,
+        cycles: totalCycleCount(p.composition),
+        durationSec: compositionDurationSec(p.composition),
         updatedAt: p.updatedAt,
       })),
     [draft.library],
@@ -1328,23 +1189,14 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       reloadLatest,
       importFromFile,
       exportJson,
+      exportProject,
       exportLibrary,
-      libraryImport,
-      importLibraryFromFile,
-      confirmLibraryImport,
-      cancelLibraryImport,
       recoveries,
-      refreshRecoveries,
       previewRecovery,
       restoreRecovery,
-      previewCleanup,
-      runCleanup,
-      deleteRecovery,
       downloadManifestRaw,
       rebuildEmptyLibrary,
-      otherDraftCount,
       draftDiff,
-      clearLocalDrafts,
       ownOperationIds,
       adoptDuration,
       createProject,
@@ -1382,23 +1234,14 @@ export function useCycleProject(changeEvent?: LibraryChangeEvent | null): CycleP
       reloadLatest,
       importFromFile,
       exportJson,
+      exportProject,
       exportLibrary,
-      libraryImport,
-      importLibraryFromFile,
-      confirmLibraryImport,
-      cancelLibraryImport,
       recoveries,
-      refreshRecoveries,
       previewRecovery,
       restoreRecovery,
-      previewCleanup,
-      runCleanup,
-      deleteRecovery,
       downloadManifestRaw,
       rebuildEmptyLibrary,
-      otherDraftCount,
       draftDiff,
-      clearLocalDrafts,
       ownOperationIds,
       adoptDuration,
       createProject,
@@ -1419,6 +1262,7 @@ function pickJsonFile(): Promise<{ name: string; text: string } | null> {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'application/json,.json';
+    input.oncancel = () => resolve(null);
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) {

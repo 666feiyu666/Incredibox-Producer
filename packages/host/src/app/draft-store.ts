@@ -55,10 +55,6 @@ export interface DraftStore {
   save(draft: Omit<DraftRecord, 'key' | 'updatedAt'>): Promise<DraftWriteResult>;
   load(libraryId: string, sessionId: string): Promise<DraftRecord | null>;
   remove(libraryId: string, sessionId: string): Promise<void>;
-  /** 其他会话留下的草稿（用于提示，不自动应用） */
-  listOthers(libraryId: string, sessionId: string): Promise<DraftRecord[]>;
-  /** 清除该库的全部本机草稿（含其他会话），用于显式清理 */
-  clearLibrary(libraryId: string): Promise<{ removed: number }>;
   /** 记录最近一次读到的库（离线首屏用） */
   saveLibrary(cache: CachedLibrary): Promise<void>;
   /** 最近一次读到的库；没有时返回 null */
@@ -214,20 +210,6 @@ export function createDraftStore(): DraftStore {
       }
     },
 
-    async clearLibrary(libraryId) {
-      if (!available) return { removed: 0 };
-      try {
-        const all = await runTransaction<DraftRecord[]>('readonly', (store) => store.getAll() as IDBRequest<DraftRecord[]>);
-        const targets = all.filter((record) => record.libraryId === libraryId);
-        for (const record of targets) {
-          await runTransaction('readwrite', (store) => store.delete(record.key) as IDBRequest<undefined>);
-        }
-        return { removed: targets.length };
-      } catch {
-        return { removed: 0 };
-      }
-    },
-
     async saveLibrary(cache) {
       if (!available) return;
       try {
@@ -291,16 +273,6 @@ export function createDraftStore(): DraftStore {
         });
       } catch {
         return null;
-      }
-    },
-
-    async listOthers(libraryId, sessionId) {
-      if (!available) return [];
-      try {
-        const all = await runTransaction<DraftRecord[]>('readonly', (store) => store.getAll() as IDBRequest<DraftRecord[]>);
-        return all.filter((record) => record.libraryId === libraryId && record.sessionId !== sessionId);
-      } catch {
-        return [];
       }
     },
   };

@@ -1,5 +1,5 @@
 /**
- * 项目库的 Host 客户端（docs/music-project.md「存储与标识」「文件提交与启动恢复」）。
+ * 项目库的 Host 客户端（docs/music-project.md「项目管理与项目库」）。
  *
  * Host 不拼接磁盘路径，也不直接读写文件：所有库操作都经 Bridge 的 `/library*` 接口。
  * 这里的失败分两类——「库不可用」（Bridge 未启动、目录被占用、清单损坏）与
@@ -7,7 +7,6 @@
  */
 
 import type {
-  CleanupResult,
   CommitRequest,
   CommitResult,
   LibrarySnapshotResponse,
@@ -15,7 +14,6 @@ import type {
   RecoveryListResponse,
   RestoreRequest,
   RestoreResult,
-  UnreferencedRevision,
 } from '@ic/shared';
 
 /** 目录主库不可用：携带原因，界面据此提示而不是当成空库 */
@@ -29,10 +27,6 @@ export interface LibraryUnavailable {
 export type LibraryLoadOutcome = { ok: true; snapshot: LibrarySnapshotResponse } | LibraryUnavailable;
 export type LibraryRecoveriesOutcome = { ok: true; list: RecoveryListResponse } | LibraryUnavailable;
 export type LibraryRecoveryDetailOutcome = { ok: true; detail: RecoveryDetailResponse } | { ok: false; message: string };
-export type LibraryUnreferencedOutcome =
-  | { ok: true; revisions: UnreferencedRevision[]; bytes: number }
-  | LibraryUnavailable;
-
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 export interface LibraryClient {
@@ -41,18 +35,14 @@ export interface LibraryClient {
   recoveries(): Promise<LibraryRecoveriesOutcome>;
   recovery(id: string): Promise<LibraryRecoveryDetailOutcome>;
   restore(request: RestoreRequest): Promise<RestoreResult | LibraryUnavailable>;
-  unreferenced(): Promise<LibraryUnreferencedOutcome>;
-  cleanup(options?: { dryRun?: boolean }): Promise<CleanupResult | LibraryUnavailable>;
   /** 清单原文：读取失败时也能取到，用于人工备份 */
   manifestRaw(): Promise<{ ok: true; raw: string } | { ok: false; message: string }>;
   /** 受控重建空库（需要用户确认；Bridge 会先备份原清单） */
   rebuild(): Promise<{ ok: boolean; message: string; libraryId?: string }>;
-  /** 删除一条恢复记录 */
-  deleteRecovery(id: string): Promise<{ ok: boolean; message?: string }>;
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST';
   body?: unknown;
   timeoutMs?: number;
   keepalive?: boolean;
@@ -207,22 +197,6 @@ export function createLibraryClient(baseUrl = ''): LibraryClient {
       return body as unknown as RestoreResult;
     },
 
-    async unreferenced() {
-      const result = await requestJson(`${base}/library/unreferenced`);
-      if (!result.ok) {
-        return { ok: false, reason: result.status === null ? 'unreachable' : 'unavailable', message: result.message };
-      }
-      const body = result.value;
-      if (result.status === 200 && isRecord(body) && body.ok === true && Array.isArray(body.revisions)) {
-        return {
-          ok: true,
-          revisions: body.revisions as UnreferencedRevision[],
-          bytes: typeof body.bytes === 'number' ? body.bytes : 0,
-        };
-      }
-      return unavailable(body, `无法核对历史版本（HTTP ${result.status}）`);
-    },
-
     async manifestRaw() {
       const result = await requestText(`${base}/library/manifest-raw`);
       if (!result.ok) return { ok: false, message: result.message };
@@ -239,27 +213,6 @@ export function createLibraryClient(baseUrl = ''): LibraryClient {
         message: typeof body.message === 'string' ? body.message : '重建项目库失败',
         ...(typeof body.libraryId === 'string' ? { libraryId: body.libraryId } : {}),
       };
-    },
-
-    async deleteRecovery(id) {
-      const result = await requestJson(`${base}/library/recovery/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (!result.ok) return { ok: false, message: result.message };
-      const body = result.value;
-      if (!isRecord(body)) return { ok: false, message: 'Bridge 返回了无法识别的删除结果' };
-      return { ok: body.ok === true, ...(typeof body.message === 'string' ? { message: body.message } : {}) };
-    },
-
-    async cleanup(options) {
-      const result = await requestJson(`${base}/library/cleanup`, {
-        method: 'POST',
-        body: { dryRun: options?.dryRun !== false },
-      });
-      if (!result.ok) {
-        return { ok: false, reason: result.status === null ? 'unreachable' : 'unavailable', message: result.message };
-      }
-      const body = result.value;
-      if (!isRecord(body)) return { ok: false, reason: 'write-failed', message: 'Bridge 返回了无法识别的清理结果' };
-      return body as unknown as CleanupResult;
     },
   };
 }

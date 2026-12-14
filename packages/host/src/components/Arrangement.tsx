@@ -108,7 +108,7 @@ export function Arrangement({ project, cycles, selectedClipId, playingId, issues
 }
 
 // 缩略图直接读取编译出的可听区间，保留轮内的静音与独奏变化。
-const Preview = memo(function Preview({ cycle }: { cycle: CyclePlan }) {
+export const CyclePreview = memo(function Preview({ cycle }: { cycle: CyclePlan }) {
   return <svg viewBox={`0 0 ${CYCLE_UNITS} ${SLOT_COUNT * 10}`} preserveAspectRatio="none" aria-hidden="true">
     {cycle.points.map((point, index) => {
       const width = (cycle.points[index + 1]?.unit ?? CYCLE_UNITS) - point.unit;
@@ -148,7 +148,7 @@ export function SongMap({ cycles, selectedClipId, playingId, onSelect, durationS
         return <button type="button" key={clipId + '-' + repeat} title={label} aria-label={label}
           ref={current && !repeat ? first : undefined} onClick={() => onSelect(clipId)}
           className={cx('map-cycle', current && 'is-current', playing && 'is-playing')}>
-          <Preview cycle={cycle} />
+          <CyclePreview cycle={cycle} />
           <span>{i + 1}</span>
           {playing && <i style={{ left: `${(progress ?? 0) * 100}%` }} />}
         </button>;

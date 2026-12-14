@@ -10,15 +10,17 @@
  * 不接触 `.data/library`、`.data/dev/library`，也不接触用户真实项目库。
  */
 import 'fake-indexeddb/auto';
+import { DEFAULT_RUNTIME_OPTIONS, emptyClip } from '@ic/shared';
+import { Workspace } from '../src/app/Workspace.tsx';
+import type { BridgeApi } from '../src/app/useBridge.ts';
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
-import { useEffect } from 'react';
+import { act, useEffect } from 'react';
 import { useCycleProject, type CycleProjectStore, type LibraryChangeEvent } from '../src/app/useCycleProject.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -208,7 +210,132 @@ beforeEach(
 );
 
 describe('Host 保存流程（真实 Bridge）', () => {
-  it('首屏读取项目库并显示位置与库身份', async () => {
+  it('有当前工程时仍先进入工程库，返回不丢选区和撤销，库内空格不播放', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().loadState === 'ready', '读取工程库');
+    act(() => page.get().update(p => ({
+      ...p, versionId: 'V1_Alpha', clips: [emptyClip('开头'), emptyClip('尾段')],
+      timing: { source: 'manual', confirmed: true, referenceDurationSec: 5.333 },
+    }), '载入片段'));
+    await waitFor(() => page.get().saveState === 'saved', '提交工程');
+    page.unmount();
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const sent: string[] = [];
+    const bridge = { connected: true, guest: { adapterKind: 'dom', gameVersion: 1, gameReady: true, gameLoopSec: 5.333 },
+      send: (cmd: { type: string }) => { sent.push(cmd.type); return true; } } as unknown as BridgeApi;
+    const render = async (key: string) => {
+      await act(async () => root.render(<Workspace key={key} bridge={bridge} options={DEFAULT_RUNTIME_OPTIONS} onOptions={() => {}} />));
+      await waitFor(() => container.querySelector('.current-details'), '显示工程库');
+      expect(container.querySelector('.transport')).toBeNull();
+    };
+    const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+    try {
+      const guest = bridge.guest;
+      bridge.guest = null;
+      await render('首次');
+      expect(sent).toEqual([]);
+      click('[title="删除工程"]');
+      expect(document.activeElement?.textContent).toBe('取消');
+      act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      expect(container.querySelector('.confirm-delete')).toBeNull();
+      click('.current-details button');
+      expect(sent).toEqual([]);
+      bridge.guest = guest;
+      await act(async () => root.render(<Workspace key="首次" bridge={{ ...bridge }} options={DEFAULT_RUNTIME_OPTIONS} onOptions={() => {}} />));
+      expect(sent).toEqual(['options:set']);
+      click('.clip-item:last-child');
+      click('.clip-actions [title="复制片段"]');
+      const title = () => container.querySelector<HTMLInputElement>('[aria-label="片段名称"]')!.value;
+      const selected = title();
+      click('.studio-header > button');
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+      expect(sent).not.toContain('composition:play');
+      click('.current-details button');
+      expect(title()).toBe(selected);
+      click('.history-actions [aria-label="撤销"]');
+      expect(container.querySelectorAll('.clip-item')).toHaveLength(2);
+      await waitFor(() => container.querySelector('.save-label')?.textContent?.includes('已保存'), '等待提交');
+      await render('刷新');
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('库文件完整校验后追加，保留旧工程和导入文件的当前选择', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().canEdit, '读取工程库');
+    const original = page.get().currentProjectId!;
+    const first = { projectId: original, composition: { ...page.get().project, title: '旧稿' } };
+    const second = { projectId: 'another', composition: { ...first.composition, title: '定稿' } };
+    const selectFile = vi.spyOn(HTMLInputElement.prototype, 'click');
+    const load = async (projects: unknown[], ok: boolean) => {
+      const json = JSON.stringify({ schemaVersion: 1, revision: 1, currentProjectId: original, projects });
+      selectFile.mockImplementationOnce(function (this: HTMLInputElement) {
+        Object.defineProperty(this, 'files', { value: [new File([json], 'library.json')] });
+        this.dispatchEvent(new Event('change'));
+      });
+      await act(async () => {
+        expect(await page.get().importFromFile()).toMatchObject({ ok });
+      });
+    };
+    try {
+      await load([first, { ...second, composition: {} }], false);
+      expect(page.get().projects.map(p => p.projectId)).toEqual([original]);
+      await load([first, second], true);
+      await waitFor(() => page.get().saveState === 'saved', '保存导入的工程');
+      const saved = await readLibrary();
+      expect(saved.projects.map(p => p.composition.title)).toEqual(['未命名作品', '旧稿', '定稿']);
+      expect(saved.projects[0]!.projectId).toBe(original);
+      expect(saved.currentProjectId).toBe(saved.projects[1]!.projectId);
+      expect(saved.currentProjectId).not.toBe(original);
+      expect(page.get().recoveries).toEqual([]);
+    } finally {
+      selectFile.mockRestore();
+    }
+  });
+
+  it('撤销已提交的删除仅找回该工程，保留后来编辑的内容与当前选择', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().loadState === 'ready', '读取工程库');
+    const original = page.get().currentProjectId!;
+    act(() => { page.get().createProject('V1_Alpha', '继续编辑'); });
+    const current = page.get().currentProjectId;
+    await waitFor(() => page.get().saveState === 'saved', '保存第二个工程');
+    act(() => { page.get().deleteProject(original); });
+    await waitFor(() => page.get().saveState === 'saved', '完成删除');
+    act(() => page.get().update(p => ({ ...p, clips: [emptyClip('新片段')] }), '编辑内容'));
+    act(() => page.get().undoLibraryOp());
+    expect(page.get().currentProjectId).toBe(current);
+    expect(page.get().project.clips[0]?.name).toBe('新片段');
+    await waitFor(() => page.get().saveState === 'saved', '再次保存已删除过的工程');
+    page.unmount();
+    const next = await mount();
+    await waitFor(() => next.get().loadState === 'ready', '刷新后重新读取');
+    expect(next.get().projects.map(p => p.projectId)).toEqual([original, current]);
+    expect(next.get().project.clips[0]?.name).toBe('新片段');
+  });
+
+  it('工程改名与片段编辑分开撤销', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().loadState === 'ready', '读取工程库');
+    const previous = page.get().project.title;
+    act(() => page.get().update(p => ({ ...p, clips: [emptyClip()] }), '添加片段'));
+    act(() => page.get().renameProject(page.get().currentProjectId!, '新名称'));
+    act(() => page.get().undo());
+    expect(page.get().project.title).toBe('新名称');
+    expect(page.get().project.clips).toHaveLength(0);
+    act(() => page.get().undoLibraryOp());
+    act(() => page.get().redo());
+    expect(page.get().project.title).toBe(previous);
+    expect(page.get().project.clips).toHaveLength(1);
+    await waitFor(() => page.get().saveState === 'saved', '保存独立撤销结果');
+  });
+
+  it('首屏读取工程库的目录和库身份', async () => {
     const page = await mount();
     const store = await waitFor(() => (page.get().loadState === 'ready' ? page.get() : null), '读取项目库');
 
@@ -324,7 +451,7 @@ describe('Host 保存流程（真实 Bridge）', () => {
       '进入不可用状态',
     );
     expect(unavailable.availability?.reason).toBe('invalid-manifest');
-    // 之前成功读过库时会有本机缓存：界面可用缓存查看，但不会再写入目录
+    expect(unavailable.canEdit).toBe(false);
     expect(unavailable.availability?.message).toContain('库清单');
 
     let rebuilt = { ok: false, message: '' };
@@ -402,9 +529,14 @@ describe('审阅修复（S1 / S2 / S5）', () => {
     expect(library.projects[0]!.composition.title).toBe('第二次');
   });
 
-  it('S2：作品文件损坏时进入不可用状态，不会把损坏作品从清单里清掉', async () => {
+  it('S2：作品损坏时保留清单，能按实际清单修订恢复上次完好的工程', async () => {
     const page = await mount();
     await waitFor(() => page.get().loadState === 'ready', '读取项目库');
+    act(() => page.get().renameProject(page.get().currentProjectId!, '完好版本'));
+    await waitFor(() => page.get().saveState === 'saved', '保存完好版本');
+    const revision = (await readLibrary()).revision;
+    act(() => page.get().renameProject(page.get().currentProjectId!, '新版本'));
+    await waitFor(() => page.get().saveState === 'saved', '保存新版本');
     page.unmount();
 
     const manifest = JSON.parse(readFileSync(join(LIBRARY_DIR, 'library.json'), 'utf8')) as {
@@ -423,6 +555,14 @@ describe('审阅修复（S1 / S2 / S5）', () => {
 
     const after = JSON.parse(readFileSync(join(LIBRARY_DIR, 'library.json'), 'utf8')) as { projects: unknown[] };
     expect(after.projects).toHaveLength(1);
+    const recovery = await waitFor(() => broken.get().recoveries.find(entry =>
+      entry.kind === 'auto' && entry.revision === revision), '取得自动恢复点');
+    await act(async () => {
+      expect(await broken.get().restoreRecovery(recovery.id)).toMatchObject({ ok: true });
+    });
+    expect(broken.get().project.title).toBe('完好版本');
+    expect(broken.get().canEdit).toBe(true);
+    expect(broken.get().availability).toBeNull();
   });
 
   it('S5：Bridge 不可用时用本机缓存打开库，编辑仍保存在草稿里', async () => {

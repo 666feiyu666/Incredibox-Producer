@@ -58,7 +58,7 @@ button svg { flex-shrink: 0; }
 .wordmark, .time-edit summary, .time-edit > div, .rail-head, .search-clips, .rail-help,
 .clip-item, .clip-head, .clip-actions, .history-actions, .clip-actions label, .map-caption, .map-key,
 .map-key span, .tool-row, .tool-switch, .range-edit, .range-edit label, .studio-footer, .studio-footer button,
-.drawer-tabs { display: flex; align-items: center; }
+.drawer-heading { display: flex; align-items: center; }
 .studio-header, .transport, .transport-status {
   padding: 10px var(--gutter); gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line);
 }
@@ -69,20 +69,20 @@ button svg { flex-shrink: 0; }
 .wordmark::after, .connection::after, .audition::before, .history-actions::before {
   content: ''; height: 20px; width: 1px; background: var(--line); margin: 0 4px;
 }
-.work-title, .clip-title {
+.clip-title {
   display: flex; align-items: center; gap: 6px; min-width: 0; position: relative; color: var(--muted);
 }
-.work-title { max-width: 260px; flex: 1 1 130px; }
-.work-title input, .clip-title input {
+.editing-title { max-width: min(34vw, 440px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
+.clip-title input {
   min-width: 0; width: 100%; border-radius: 5px; padding: 4px 28px 4px 8px;
   color: var(--text); font-weight: 600; font-size: 1rem; text-overflow: ellipsis;
 }
 @supports (field-sizing: content) {
-  .work-title, .clip-title { flex: 0 1 auto; }
-  .work-title input, .clip-title input { field-sizing: content; min-width: 112px; width: auto; max-width: 100%; }
+  .clip-title { flex: 0 1 auto; }
+  .clip-title input { field-sizing: content; min-width: 112px; width: auto; max-width: 100%; }
 }
-.work-title svg, .clip-title svg { position: absolute; right: 8px; pointer-events: none; color: var(--muted); }
-:is(.work-title, .clip-title) input:is(:hover, :focus) { background: var(--lift); }
+.clip-title svg { position: absolute; right: 8px; pointer-events: none; color: var(--muted); }
+.clip-title input:is(:hover, :focus) { background: var(--lift); }
 .save-label { gap: 4px; color: var(--muted); font-size: .75rem; }
 .tone-rose { color: var(--mute); }
 .tone-amber { color: var(--solo); }
@@ -263,11 +263,21 @@ button svg { flex-shrink: 0; }
   padding: 14px; color: var(--text); gap: 14px;
 }
 .studio-drawer::backdrop { background: #02060eb0; }
-.drawer-tabs { gap: 4px; }
-.drawer-tabs button { font-size: .8125rem; min-height: 36px; padding: 4px; }
-.drawer-body { flex: 1; min-height: 0; overflow: auto; }
+.drawer-heading { justify-content: space-between; padding-left: 10px; }
+.drawer-heading h2 { font-size: 1.0625rem; font-weight: 600; }
+.play-settings { padding: 0 10px; }
+.play-settings > *, .play-settings details > * { padding-block: 10px; }
+.play-settings details { border-top: 1px solid var(--line); margin-top: 12px; }
+.play-settings summary { cursor: pointer; color: var(--muted); }
+.play-settings summary:hover { color: var(--text); }
+.drawer-heading button { font-size: .8125rem; min-height: 36px; padding: 4px; }
+.drawer-body { font-size: .875rem; flex: 1; min-height: 0; overflow: auto; }
 .drawer-body > * { height: 100%; }
-.drawer-body :is(.ui-panel, .flex-col) > .ui-panel { flex: 1; }
+.drawer-body .flex-col > .ui-panel { flex: 1; }
+.drawer-body .flex-col > .ui-panel:first-child:not(:last-child) { flex: 0 1 auto; max-height: 45%; }
+.drawer-body .play-settings label { color: var(--text); flex-wrap: wrap; gap: 8px; }
+.drawer-body .play-settings label > span > span { color: var(--muted); }
+.drawer-body .play-settings select { max-width: 100%; }
 .drawer-body :is(button, span, div, code, input, h2) { font-size: max(.75rem, 1em); }
 .drawer-body button { min-width: 25px; min-height: 28px; }
 .drawer-body button:not(:disabled):hover { color: var(--focus); }
@@ -332,13 +342,10 @@ button svg { flex-shrink: 0; }
   .clip-head { justify-content: space-between; }
   .clip-actions { order: 3; width: 100%; justify-content: space-between; }
   .clip-title { max-width: calc(100% - 88px); }
-  .work-title { max-width: calc(100% - 125px); }
   .head-tools .ui-button { flex-shrink: 1; }
   .connection::after { display: none; }
   .play-group { gap: 4px; }
   .studio-header .save-label { max-width: none; }
-  .studio-header .work-title { flex: 1; }
-  .studio-header .work-title input { width: 100%; }
   .tool-switch .ui-button { min-width: 0; padding-inline: 5px; }
   .tool-switch .ui-button svg, .bonus svg, .snap svg { display: none; }
   .tool-row .bonus { margin-left: auto; }

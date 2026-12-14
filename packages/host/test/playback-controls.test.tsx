@@ -4,9 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_RUNTIME_OPTIONS, emptyClip, emptyComposition, type GuestInfo, type PlaybackState } from '@ic/shared';
 import { CycleWorkspace } from '../src/app/CycleWorkspace.tsx';
+import type { CycleProjectStore } from '../src/app/useCycleProject.ts';
 import type { BridgeApi } from '../src/app/useBridge.ts';
 
-vi.mock('../src/app/useCycleProject.ts', () => ({ useCycleProject: () => store }));
 const store = {
   project: emptyComposition(), canEdit: true, loadState: 'ready', projects: [], recoveries: [],
   adoptDuration: vi.fn(), update: vi.fn(), createProject: vi.fn(),
@@ -38,7 +38,7 @@ function render(
     tick: { mode, cursor: runId ? { runId, repeatIndex: 0, cycleIndex: 0 } : undefined }, send, version, connected: true,
   } as unknown as BridgeApi;
   act(() => root.render(
-    <CycleWorkspace bridge={bridge} options={{ ...DEFAULT_RUNTIME_OPTIONS, equipLeadBeats }} onOptions={() => {}} />,
+    <CycleWorkspace store={store as unknown as CycleProjectStore} onBack={() => {}} bridge={bridge} options={{ ...DEFAULT_RUNTIME_OPTIONS, equipLeadBeats }} onOptions={() => {}} />,
   ));
 }
 

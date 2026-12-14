@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_RUNTIME_OPTIONS, type RuntimeOptions } from '@ic/shared';
-import { CycleWorkspace } from './CycleWorkspace.tsx';
+import { Workspace } from './Workspace.tsx';
 import { useBridge } from './useBridge.ts';
 
 const OPTIONS_KEY = 'ib-composer:options:v2';
@@ -28,7 +28,7 @@ function loadOptions(): RuntimeOptions {
 
 /**
  * 应用外壳：Bridge 连接与运行时参数由这里持有。
- * 唯一入口是 v2 循环片段编辑器（旧 7×N 网格视图已移除，历史 v1 JSON 可在编辑器里导入迁移）。
+ * Workspace 从工程库开始，打开工程后进入循环片段编辑器。
  */
 export default function App() {
   const bridge = useBridge();
@@ -42,24 +42,12 @@ export default function App() {
     }
   }, [options]);
 
-  const syncedRef = useRef(false);
-  useEffect(() => {
-    if (!bridge.connected) {
-      syncedRef.current = false;
-      return;
-    }
-    if (syncedRef.current) return;
-    syncedRef.current = true;
-    bridge.send({ type: 'options:set', options });
-  }, [bridge, options]);
-
   const patchOptions = useCallback(
     (patch: Partial<RuntimeOptions>) => {
       setOptions((prev) => ({ ...prev, ...patch }));
-      bridge.send({ type: 'options:set', options: patch });
     },
-    [bridge],
+    [],
   );
 
-  return <CycleWorkspace bridge={bridge} options={options} onOptions={patchOptions} />;
+  return <Workspace bridge={bridge} options={options} onOptions={patchOptions} />;
 }

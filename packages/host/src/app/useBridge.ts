@@ -1,28 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DEFAULT_RUNTIME_OPTIONS,
   type BridgeEvent,
-  type FiredCue,
   type GuestInfo,
   type HostCommand,
-  type LogEntry,
   type PlaybackState,
-  type ProbeReport,
-  type RuntimeOptions,
   type ValidationIssue,
   type VersionSwitchState,
 } from '@ic/shared';
 
 export interface BridgeState {
   connected: boolean;
-  cdpConnected: boolean;
+  error: string | null;
   guest: GuestInfo | null;
   tick: PlaybackState | null;
-  options: RuntimeOptions;
-  logs: LogEntry[];
-  probe: ProbeReport | null;
-  lastCue: FiredCue | null;
-  serverVersion: string | null;
   /** 切版本流程状态 */
   version: VersionSwitchState | null;
   /** v2 播放前/播放中的可定位问题（来自 Guest 或本地拒绝原因） */
@@ -42,14 +32,9 @@ export interface BridgeState {
 
 const EMPTY: BridgeState = {
   connected: false,
-  cdpConnected: false,
+  error: null,
   guest: null,
   tick: null,
-  options: { ...DEFAULT_RUNTIME_OPTIONS },
-  logs: [],
-  probe: null,
-  lastCue: null,
-  serverVersion: null,
   version: null,
   issues: [],
   libraryEvent: null,
@@ -73,25 +58,11 @@ export function useBridge() {
     setState((prev) => {
       switch (event.type) {
         case 'welcome':
-          return {
-            ...prev,
-            connected: true,
-            serverVersion: event.serverVersion,
-            cdpConnected: event.cdpConnected,
-            guest: event.guest,
-            options: event.options,
-            logs: event.logs.slice(-200),
-          };
+          return { ...prev, connected: true, guest: event.guest, error: null };
         case 'status':
-          return { ...prev, cdpConnected: event.cdpConnected, guest: event.guest, tick: event.guest ? prev.tick : null };
+          return { ...prev, guest: event.guest, tick: event.guest ? prev.tick : null };
         case 'tick':
-          return { ...prev, tick: event.state, options: event.options };
-        case 'log':
-          return { ...prev, logs: [...prev.logs, event.entry].slice(-240) };
-        case 'cue':
-          return { ...prev, lastCue: event.cue };
-        case 'probe':
-          return { ...prev, probe: event.report };
+          return { ...prev, tick: event.state };
         case 'version':
           return { ...prev, version: event.state };
         case 'issues':
@@ -108,19 +79,7 @@ export function useBridge() {
             },
           };
         case 'error':
-          return {
-            ...prev,
-            logs: [
-              ...prev.logs,
-              {
-                id: Date.now(),
-                ts: Date.now(),
-                level: 'error' as const,
-                source: 'bridge' as const,
-                message: event.message,
-              },
-            ].slice(-240),
-          };
+          return { ...prev, error: event.message };
         default:
           return prev;
       }
@@ -144,7 +103,7 @@ export function useBridge() {
     });
     socket.addEventListener('close', () => {
       socketRef.current = null;
-      setState((prev) => ({ ...prev, connected: false, cdpConnected: false, guest: null, tick: null, version: null }));
+      setState((prev) => ({ ...prev, connected: false, guest: null, tick: null, version: null }));
       if (retryRef.current === null) {
         retryRef.current = window.setTimeout(() => {
           retryRef.current = null;
@@ -178,9 +137,9 @@ export function useBridge() {
     return true;
   }, []);
 
-  const clearProbe = useCallback(() => setState((prev) => ({ ...prev, probe: null })), []);
+  const clearError = useCallback(() => setState((prev) => ({ ...prev, error: null })), []);
 
-  return useMemo(() => ({ ...state, send, clearProbe }), [state, send, clearProbe]);
+  return useMemo(() => ({ ...state, send, clearError }), [state, send, clearError]);
 }
 
 export type BridgeApi = ReturnType<typeof useBridge>;

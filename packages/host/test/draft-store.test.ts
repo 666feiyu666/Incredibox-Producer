@@ -81,7 +81,6 @@ describe('IndexedDB 不可用时', () => {
     expect(saved.message).toContain('IndexedDB');
 
     expect(await store.load('lib-1', 'sess-a')).toBeNull();
-    expect(await store.listOthers('lib-1', 'sess-a')).toEqual([]);
     await expect(store.remove('lib-1', 'sess-a')).resolves.toBeUndefined();
   });
 
