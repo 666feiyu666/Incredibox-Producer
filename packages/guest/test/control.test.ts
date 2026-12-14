@@ -97,6 +97,16 @@ describe('作品控制与收尾回执', () => {
     expect(messages.some(m => m.type === 'input:exec')).toBe(false);
   });
 
+  it('后台渲染未生效时保留保护，恢复后可直接重试', () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    agent.handle(play);
+    expect(agent.getInfo().gameBlocker).toContain('后台渲染未生效');
+    expect(messages.some(m => m.type === 'input:exec')).toBe(false);
+    hidden.mockReturnValue(false);
+    agent.handle({ ...play, runId: 'retry' });
+    expect(agent.transport.currentMode).toBe('waitingBoundary');
+  });
+
   it.each(['<div class="pause"><div id="lock-pause"></div></div>', '<div class="mode-random"></div>',
     '<div class="mode-watch"></div>', '<div class="mode-replay"></div>', '<div id="cnt-record" class="fadeIn"></div>',
     '<div id="lock-all" class="show"></div>', '<div class="video show"></div>'])('舞台被占用时拒绝输入 %s', html => {

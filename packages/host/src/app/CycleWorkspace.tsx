@@ -200,7 +200,7 @@ export function CycleWorkspace({
     if (!preset) return `作品版本 ${project.versionId} 无法识别，请重新选择游戏版本`;
     if (!guest) return '游戏未连接，连接后才能试听或演奏';
     if (real) {
-      if (!guest.gameReady || !game) return guest.gameBlocker ?? '请打开游戏的混音舞台，保持窗口可见并关闭遮罩';
+      if (!guest.gameReady || !game) return guest.gameBlocker ?? '请进入游戏混音舞台并关闭遮罩';
       if (game.id !== preset.id) return `当前游戏为 ${game.label}，作品为 ${preset.label}，请统一版本`;
       if (guest.clockSource === 'override') return '请在校准面板将循环时长覆盖设为 0';
       if (mismatched) return `游戏循环为 ${measuredSec?.toFixed(3)}s，与作品时长不符，请重新采用`;

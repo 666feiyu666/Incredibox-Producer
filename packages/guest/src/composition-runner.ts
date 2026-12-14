@@ -103,7 +103,7 @@ export class CompositionRunner {
     if (adapter.kind !== 'dom' && adapter.gameBlocker) reject('adapter-unavailable', adapter.gameBlocker);
     if (adapter.kind === 'dom') {
       const game = adapter.readGame();
-      if (!game?.ready || !game.controlsReady) reject('stage-unavailable', adapter.gameBlocker ?? '请保持游戏混音舞台可见，关闭菜单并等待角色就位');
+      if (!game?.ready || !game.controlsReady) reject('stage-unavailable', adapter.gameBlocker ?? '请进入游戏混音舞台，关闭菜单并等待角色就位');
       else if (gameVersionPreset(game.version)?.id !== composition.versionId) {
         reject('version-mismatch', `当前游戏为 V${game.version}，与作品 ${composition.versionId} 不符`);
       } else if (durationMismatch(plan.durationSec, game.loopSec)) {

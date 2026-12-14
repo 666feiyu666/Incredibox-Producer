@@ -30,7 +30,7 @@ while (current.info.adapterKind === 'dom' && (!current.info.gameReady || !curren
 }
 const { info, mode, stage } = current;
 assert.equal(info.adapterKind, 'dom', '需要 Steam 游戏');
-assert.ok(info.gameReady, '请保持混音舞台可见并关闭菜单');
+assert.ok(info.gameReady, info.gameBlocker ?? '请进入混音舞台并关闭菜单');
 assert.equal(info.clockSource, 'hook', '需等待游戏音频时钟就绪');
 assert.ok(mode === 'idle' || mode === 'error', '请先停止演奏');
 assert.ok(stage?.some(s => s.iconId !== null) && stage.every(s => !s.solo && (s.iconId === null || s.muted)),

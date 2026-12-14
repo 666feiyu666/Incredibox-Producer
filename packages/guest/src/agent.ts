@@ -237,7 +237,7 @@ export class Agent {
         }
         if (!this.pending.size) {
           if (this.adapter.kind === 'dom' && !this.adapter.readGame()?.ready) {
-            this.log('warn', '舞台尚未就绪，请保持游戏可见并等待撤场结束');
+            this.log('warn', this.adapter.gameBlocker ?? '舞台尚未就绪，请等待撤场结束');
             return;
           }
           this.adapter.resyncStage();

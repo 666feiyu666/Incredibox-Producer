@@ -238,6 +238,15 @@ export class CdpManager {
 
     await client.Runtime.enable();
     await client.Page.enable().catch(() => undefined);
+    // 只对已识别的 Steam 游戏页生效。先保持渲染，再注入 Guest，首份状态即可用于播放。
+    // 模拟焦点随 CDP 会话释放，无需激活桌面窗口或修改游戏的可见性属性。
+    if (target.url.startsWith('file:')) {
+      try {
+        await client.Emulation.setFocusEmulationEnabled({ enabled: true });
+      } catch (error) {
+        this.cb.log('warn', `游戏后台渲染不可用，请保持游戏窗口可见（${String(error)}）`);
+      }
+    }
     await client.Runtime.addBinding({ name: '__INCREDIBOX_AGENT_EMIT__' });
 
     client.on('Runtime.bindingCalled', (event: { name: string; payload: string }) => {
@@ -650,6 +659,9 @@ ${source}
 
 /** chrome-remote-interface 的最小结构（避免在 Node 侧引入完整类型依赖） */
 interface CdpSession {
+  Emulation: {
+    setFocusEmulationEnabled(params: { enabled: boolean }): Promise<unknown>;
+  };
   Runtime: {
     enable(): Promise<unknown>;
     addBinding(params: { name: string }): Promise<unknown>;

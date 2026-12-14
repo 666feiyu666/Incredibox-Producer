@@ -673,12 +673,7 @@
           "slotIndex": 0,
           "mode": "set",
           "iconId": 0,
-          "muteRanges": [
-            {
-              "start": 0,
-              "end": 1000
-            }
-          ]
+          "muteRanges": []
         },
         {
           "slotIndex": 1,
@@ -686,7 +681,7 @@
           "iconId": 4,
           "muteRanges": [
             {
-              "start": 880,
+              "start": 0,
               "end": 1000
             }
           ]
@@ -755,7 +750,12 @@
           "slotIndex": 1,
           "mode": "set",
           "iconId": 2,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -1207,7 +1207,12 @@
           "slotIndex": 1,
           "mode": "set",
           "iconId": 4,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -1273,7 +1278,12 @@
           "slotIndex": 1,
           "mode": "set",
           "iconId": 4,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,
@@ -1334,7 +1344,12 @@
           "slotIndex": 1,
           "mode": "set",
           "iconId": 4,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 2,

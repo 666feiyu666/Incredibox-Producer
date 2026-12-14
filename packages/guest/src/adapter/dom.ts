@@ -44,7 +44,6 @@ export class DomAdapter extends BaseAdapter {
   }
 
   override get gameBlocker(): string | undefined {
-    if (document.hidden) return '请保持游戏窗口可见';
     if (document.querySelector('.pause #lock-pause')) return '游戏已暂停，请在游戏中继续';
     if (document.querySelector('.mode-random')) return '请先退出游戏的随机模式';
     if (document.querySelector('.mode-watch, .mode-replay')) return '请先退出游戏回放';
@@ -52,6 +51,8 @@ export class DomAdapter extends BaseAdapter {
     if (document.querySelector('#box-bt.open')) return '请收起游戏顶部菜单';
     if (this.isBonusPlaying()) return '请等待 Bonus 播放结束';
     if (document.querySelector('#lock-all.show')) return '请等待游戏过场结束';
+    // Bridge 已尝试保持游戏页面渲染。仍处于隐藏状态时，定时器和退场动画可能停滞。
+    if (document.hidden) return '游戏后台渲染未生效，请重连 Bridge 或暂时露出游戏窗口';
     return undefined;
   }
 

@@ -85,7 +85,7 @@ const libraryArgs = process.env.IC_LIBRARY_DIR ? [] : ['--library-dir', devLibra
 console.log(`
   Incredibox Composer · dev
   ──────────────────────────────
-  Host UI (vite)   http://127.0.0.1:5173/
+  Host UI (vite)   http://localhost:5173/
   控制目标         ${process.env.IC_NO_SIM === '0' ? '模拟器' : 'Steam Incredibox'}
   Bridge           ${bridgeUrl}（Vite 代理目标）
   CDP              http://127.0.0.1:${cdpPort}

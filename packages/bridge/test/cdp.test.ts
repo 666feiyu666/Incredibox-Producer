@@ -2,6 +2,8 @@ import type { InputOp } from '@ic/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CdpManager, pickGameTarget } from '../src/cdp.ts';
 
+vi.mock('chrome-remote-interface', () => ({ default: vi.fn() }));
+
 describe('CDP 目标', () => {
   const game = {
     type: 'page', id: 'game', title: 'Incredibox',
@@ -15,6 +17,33 @@ describe('CDP 目标', () => {
   it('优先连接游戏，允许本地模拟器', () => {
     expect(pickGameTarget([sim, game])).toBe(game);
     expect(pickGameTarget([sim])).toBe(sim);
+  });
+
+  it('Steam 每次连接在注入前保持后台渲染，不激活桌面窗口，模拟器不使用模拟焦点', async () => {
+    const { default: CDP } = await import('chrome-remote-interface');
+    const focus = vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('unsupported'));
+    const bringToFront = vi.fn();
+    const log = vi.fn();
+    const inject = vi.fn().mockResolvedValue(true);
+    for (const target of [game, game, sim]) {
+      vi.mocked(CDP).mockResolvedValueOnce({
+        on: vi.fn(), close: vi.fn(),
+        Runtime: { enable: vi.fn(), addBinding: vi.fn() },
+        Page: { enable: vi.fn().mockResolvedValue({}), bringToFront },
+        Emulation: { setFocusEmulationEnabled: focus },
+      } as never);
+      const bridge = new CdpManager(
+        { host: '127.0.0.1', port: 9222, watch: false, bundlePath: '' },
+        { onGuestMessage: vi.fn(), onStatus: vi.fn(), log },
+      );
+      Object.assign(bridge, { listTargets: async () => [target], inject });
+      try { await bridge.start(); } finally { bridge.stop(); }
+    }
+    expect(focus.mock.calls).toEqual([[{ enabled: true }], [{ enabled: true }]]);
+    expect(focus.mock.invocationCallOrder[0]).toBeLessThan(inject.mock.invocationCallOrder[0]!);
+    expect(bringToFront).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('warn', expect.stringContaining('后台渲染不可用'));
+    expect(inject).toHaveBeenCalledTimes(3);
   });
 
   it('没有匹配时跳过浏览器、Host、其他 Electron 程序和远程同名页面', () => {

@@ -19,7 +19,7 @@ async function state() {
   return response.json();
 }
 const { guest, lastTick } = await state();
-assert.ok(guest?.adapterKind === 'dom' && guest.gameReady, '请打开 Steam 混音舞台并保持窗口可见');
+assert.ok(guest?.adapterKind === 'dom' && guest.gameReady, guest?.gameBlocker ?? '请打开 Steam 混音舞台');
 assert.equal(gameVersionPreset(guest.gameVersion)?.id, project.versionId, '工程与游戏版本不一致');
 assert.ok(!lastTick || ['idle', 'error'].includes(lastTick.mode), '请先停止原有演奏');
 
