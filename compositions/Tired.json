@@ -444,7 +444,7 @@
           "iconId": 11,
           "muteRanges": [
             {
-              "start": 875,
+              "start": 750,
               "end": 1000
             }
           ]
@@ -611,7 +611,12 @@
           "slotIndex": 0,
           "mode": "hold",
           "iconId": null,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 375,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
@@ -675,7 +680,12 @@
           "slotIndex": 0,
           "mode": "hold",
           "iconId": null,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 625
+            }
+          ]
         },
         {
           "slotIndex": 1,
@@ -851,7 +861,12 @@
           "slotIndex": 0,
           "mode": "set",
           "iconId": 11,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 500,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 1,
@@ -1230,7 +1245,12 @@
           "slotIndex": 4,
           "mode": "set",
           "iconId": 12,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 750,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 5,
@@ -1267,7 +1287,12 @@
           "slotIndex": 0,
           "mode": "hold",
           "iconId": null,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 0,
+              "end": 500
+            }
+          ]
         },
         {
           "slotIndex": 1,
@@ -1322,7 +1347,12 @@
           "slotIndex": 0,
           "mode": "hold",
           "iconId": null,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 500,
+              "end": 850
+            }
+          ]
         },
         {
           "slotIndex": 1,
@@ -1573,7 +1603,12 @@
           "slotIndex": 2,
           "mode": "set",
           "iconId": 8,
-          "muteRanges": []
+          "muteRanges": [
+            {
+              "start": 500,
+              "end": 1000
+            }
+          ]
         },
         {
           "slotIndex": 3,
@@ -1707,7 +1742,7 @@
           "iconId": 16,
           "muteRanges": [
             {
-              "start": 500,
+              "start": 250,
               "end": 1000
             }
           ]
@@ -1787,7 +1822,7 @@
           "iconId": 11,
           "muteRanges": [
             {
-              "start": 875,
+              "start": 500,
               "end": 1000
             }
           ]
