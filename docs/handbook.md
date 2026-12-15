@@ -61,6 +61,77 @@ npm run test:project -- compositions/alpha_two.json
 
 脚本沿用 CLI 播放通道，在每轮稳定区间核对角色、静音和独奏，结束时核对自然结束回执和舞台静音。CLI 的 cue 计数只含定时派发，循环头直接应用的快照另计。输出电平需另测。
 
+## AI 辅助混音
+
+[设计与数据关系](./aicomposer.md) · [Agent 技能](../.agents/skills/aicomposer/SKILL.md)
+
+在仓库根目录运行。除播放和真机验收外，下列命令都可离线执行。用 `node aicomposer/cli.mjs --help` 查看选项。
+
+### 复核作品
+
+```powershell
+node aicomposer/cli.mjs review compositions/alpha_one.json
+node aicomposer/cli.mjs review compositions/alpha_one.json --cycles 6,27
+node aicomposer/cli.mjs check compositions/alpha_one.json
+```
+
+`review <工程> [--notes <记录>] [--cycles <轮号列表>] [--compare <新版工程>]` 读取一次主工程，输出 JSON。标准输出只含报告。输入无效、记录来源不匹配、轮号越界或跨版本比较时，命令报错并返回非零退出码。
+
+| 字段 | 判读 |
+| --- | --- |
+| `context` | 来源、版本、资料路径、用户目标、当前快照与 `historyCount`。省略历史正文。资料路径按 `references/versions/<versionId>.md` 精确匹配已知版本，缺少资料时为 `null` |
+| `project.execution` | 查看 `blocking` 与 `issues`。设备阻塞时保留逻辑报告。自动化需要按退出码阻止起播时用 `check` |
+| `project.coverage` | 分角色统计在场轮数、逻辑可听时长和独奏目标时长。百分比分母为整曲展开轮数乘每轮单位数 |
+| `project.repeated`、`project.variants` | 按音色集合和 Bonus 标记分组，忽略槽位顺序。分别列出窗口完全一致的轮次与同一阵容下的不同窗口 |
+| `project.silentCycles` | 出现过全场静音窗口的轮次，整轮静音和局部静音都计入 |
+| `project.details` | `--cycles` 指定主工程从 1 开始的展开轮号，英文逗号分隔。窗口单位见[时间与效果](./music-project.md#时间与效果) |
+| `project.comparison` | 同源作品按片段 ID 和重复序号比较。`moved` 包含前文增删导致的顺移。`changed` 比较解析后的槽位、窗口与 Bonus。标题、时长和执行结果看两份摘要 |
+
+### 单曲记录
+
+`node aicomposer/review/context.mjs <工程> [--notes <旧记录>]` 输出可续用的完整记录。将输出另存为 UTF-8 JSON，按[单曲记录](../.agents/skills/aicomposer/references/project/context.md)填写目标和观察。用新文件接收输出，避免重定向截断正在读取的记录。`review` 摘要只用于查看。
+
+来源按工程实际路径识别，指纹取自 shared 规范化后的作品。工程更新后用相同路径和原记录执行上述命令，另存新记录。移动文件时先核实作品归属。同路径换成另一首作品时另建记录。
+
+只需要结构报告时运行 `node aicomposer/review/project.mjs <工程> [--cycles <轮号列表>] [--compare <新版工程>]`，输出与 `review` 的 `project` 一致。
+
+### 录音测量
+
+需要 Python 3、NumPy 和 PATH 中的 `ffmpeg`、`ffprobe`。运行 `python aicomposer/review/audio.py <录音文件> [--start <秒>] [--duration <秒>] [--cycle <周期秒>] [--grid <格数>]`。脚本读取首条单声道或双声道音轨，保留原采样率，输出 JSON。
+
+- 已知轮头时用 `--start` 指定它在原录音中的时间，再传 `--cycle` 与 `--grid`。格数默认 8。分轮最多 4096 格，`complete` 标记完整轮。周期不明时省略分轮参数。
+- 约 20 ms 的 RMS 窗低于 −40 dBFS 时计入低电平区间。相对上窗上升至少 6 dB 且达到 −40 dBFS 时记为候选，取窗内能量峰位置。零信号电平输出 `null`。`quietCount` 和 `riseCount` 统计全部事件，列表各保留前 100 项。
+
+### 简化描述与编译
+
+`node aicomposer/cli.mjs compose <文件.score.json> [-o <输出.json>]` 将[已有 score](../aicomposer/scores/alpha-two.score.json) 编译成[作品文件](./music-project.md)。默认在同目录生成去掉 `.score` 的 JSON。指定独立输出位置，避免覆盖原工程。
+
+| 输入字段 | 含义 |
+| --- | --- |
+| `title`、`versionId` | 非空标题和游戏版本 |
+| `durationSec`、`timingSource` | 每轮时长为正数。来源可为 `measured`、`manual`、`legacy-estimate`、`unknown`，默认 `manual` |
+| `clips` | 有序的非空片段列表，每项一轮。每项有非空 `name` 和完整的七个 `slots`，ID 按输入顺序生成 |
+| `slots` 各项 | `null` 撤下，数字 0–19 或 B1–B5、E1–E5、M1–M5、V1–V5 指定音色。四组依次对应编号 0–4、5–9、10–14、15–19。见[音色目录](../packages/shared/src/icons.ts) |
+| `tailMute`、`bonus` | 可选。前者为从 0 开始的槽位下标列表，给相应角色加轮尾静音 `[875,1000)`。后者为 `true` 时标记 Bonus |
+
+同槽直接换成另一音色时，编译器在前一轮自动补齐缺少的尾静音，随后校验并执行设备规划。仍有阻塞时不写文件。简化描述逐轮指定全部槽位。要保留 `hold`、独奏或任意区间，直接编辑 v2 作品。
+
+### 校验与播放
+
+`node aicomposer/cli.mjs check <工程>` 报告标称时长、逻辑指令和设备规划问题。预热、等待和 Bonus 耗时另计。
+
+`node aicomposer/cli.mjs play <工程> [--timeout <毫秒>] [--url <地址>]` 默认连 `ws://127.0.0.1:9451/host`。起播前核对版本和舞台。默认逐轮检查停滞，显式超时限制整次运行。按运行 ID 等待自然结束，取消、失败、超时、断线或控制器重载均报错。核对角色和收尾用[真机验收](#真机验收)。
+
+### 维护与定位
+
+| 现象 | 排查入口 |
+| --- | --- |
+| 旧版观察仍出现在当前记录里 | 在 [context.mjs](../aicomposer/review/context.mjs) 核对来源和内容指纹。检查反馈是否误写进了跨修订保留的目标字段 |
+| 新增版本后找不到资料 | 核对[版本预设](../packages/shared/src/icons.ts)和同名资料文件。将资料链接到[技能入口](../.agents/skills/aicomposer/SKILL.md)或[版本研究](../.agents/skills/aicomposer/references/versions/study.md)，运行 `npm run test:review` |
+| 比较结果与手动数卡片不同 | 从 [project.mjs](../aicomposer/review/project.mjs) 对照 [shared 编译器](../packages/shared/src/cycle-compile.ts) 的展开轮号与继承结果，检查两次导出是否保留了相同的片段 ID |
+| 录音低电平与目标静音不一致 | 用 [audio.py](../aicomposer/review/audio.py) 的实际分析起点核对轮头，再查[回读与录音的差异](../.agents/skills/aicomposer/references/music/audio.md#对齐后仍有矛盾) |
+| 编译后多出尾静音或播放中断 | 分别检查 [score.mjs](../aicomposer/score.mjs) 的换装处理和 [play.mjs](../aicomposer/play.mjs) 的运行 ID、超时与结束回执 |
+
 ## 排障
 
 | 现象 | 优先检查 |
@@ -93,4 +164,5 @@ npm run test:project -- compositions/alpha_two.json
 | npm run test:steam | 连接已运行的 Steam 游戏验收 |
 | npm run test:e2e | 隔离浏览器中的注入、握手和刷新恢复测试 |
 | npm run verify | 类型检查、单测、构建及连接测试 |
-| node aicomposer/cli.mjs compose/check/play | AI 辅助创作工具，用法见 [aicomposer](./aicomposer.md) |
+| node aicomposer/cli.mjs --help | [AI 辅助混音](#ai-辅助混音)的复核、编译、校验和播放 |
+| npm run test:review | 离线验证技能导航、音色目录、上下文、工程报告与录音分析，需要[录音测量](#录音测量)的依赖 |

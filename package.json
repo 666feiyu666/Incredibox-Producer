@@ -16,6 +16,7 @@
     "sim": "npm run build:guest && node packages/bridge/src/server.ts --launch-sim",
     "dev": "node scripts/dev.mjs",
     "test": "vitest run",
+    "test:review": "node --test aicomposer/review/project.test.mjs aicomposer/review/context.test.mjs aicomposer/review/skill.test.mjs && python -B -m unittest aicomposer.review.test_audio",
     "test:project": "node scripts/steam-project.mjs",
     "test:steam": "node scripts/steam.mjs",
     "test:e2e": "node scripts/e2e.mjs",

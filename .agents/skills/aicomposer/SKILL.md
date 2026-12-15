@@ -1,38 +1,31 @@
 ---
 name: aicomposer
-description: "在 Incredibox Producer 项目里用 aicomposer 谱曲：把每圈音色写成 score，再跑 compose/check/play；先读 docs/aicomposer.md 了解格式"
+description: "在 Incredibox Producer 中研究游戏版本、音色和 Bonus，听辨与比较已有混音，管理单曲上下文，检查重复、Solo、轮内静音和换装，剪混用户提供的片段，编译已有 score 或验收 Bridge 演奏。"
 ---
 
-# aicomposer —— AI 辅助创作
+# aicomposer
 
-用户要给 Steam Incredibox 写一段「每圈什么音色」的循环编排（类似 `compositions/alpha_two.json` 那种表）时，走这个流程，不要手写临时脚本。
+本项目优先评价**耐听度和技巧丰富度**。主题能被感知即可，具体任务的审美偏好优先。以实际听辨为基础，用音乐理论解释差异，用 Incredibox 的操作和时序核对原因。不要将技巧次数、音色数量、峰值或运行成功率换算成审美分数。
 
-## 先读设计
+## 从用户的问题开始
 
-`docs/aicomposer.md` 是唯一规则来源：score 字段、符号名映射、自动补静音、验收标准都在那里。本 skill 只是操作摘要。
+| 输入或问题 | 先读 | 需要进一步判断时 |
+| --- | --- | --- |
+| 录音、两版听感、耐听度 | [听辨与评价](references/music/listening.md) | [音乐知识](references/music/fundamentals.md)解释原因，[录音分析](references/music/audio.md)定位信号 |
+| 音色、玩家昵称、Bonus | 指定版本的目录，如 [V1 Alpha](references/versions/V1_Alpha.md) | [版本研究](references/versions/study.md)核对来源与适用条件 |
+| 单曲目标和上次反馈 | [工作记录](references/project/context.md) | 查同一首作品的历史快照 |
+| 轮内交替、Solo、剪辑、演奏 | [工程操作](references/project/operations.md) | [运行手册](../../../docs/handbook.md#ai-辅助混音)查命令与报告字段 |
 
-## 流程
+只加载与问题有关的资料。独立研究版本时跳过单曲。听感比较时先听可用录音并记下印象，再查片段名、图标和工程窗口。只有工程时给出能定位的结构发现和回听问题。
 
-1. **写 score**：`aicomposer/scores/<name>.score.json`
-   - 每圈一张卡，`slots` 长度 7；元素是 `null`（撤下）、数字 `0-19`，或符号名 `"B1"`–`"V5"`。
-   - 符号名 = 分组首字母 + 组内序号：B=beats(0-4)、E=effects(5-9)、M=melodies(10-14)、V=voices(15-19)。
-   - `durationSec` 填实测循环时长（V1 Alpha 实测 5.3333s；不确定时用 Bridge `/health` 的 `loopDuration` 确认）。
-   - **不要手写 `tailMute`**：换音色需要的尾部静音由 `compose` 自动补；只有用户明确要求某槽位结尾淡出时才写。
-2. **生成**：`node aicomposer/cli.mjs compose <score> -o compositions/<name>.json`
-   - 看输出应为「0 阻塞」，并列出自动补了哪些静音。
-3. **校验**：`node aicomposer/cli.mjs check <composition>` → 应「✓ 无阻塞」，退出码 0。
-4. **播放**：`node aicomposer/cli.mjs play <composition> --timeout <ms>`
-   - 需要 Bridge 在跑（`npm run bridge`，或游戏带 `--remote-debugging-port=9222`）。
-   - **串行等待**：播放期间不要并行跑其他命令——抢 CPU 会让游戏掉帧、lateMs 变大甚至超时。
-   - 34 圈约 181s，timeout 给 320000 以上。
-   - 成功标志：`✓ 播放完成：N 条 cue，迟到 0，错误 0`。
+## 复核已有工程
 
-## 失败排查
+在仓库根目录运行 `node aicomposer/cli.mjs review <工程.json>`。已有单曲记录时加 `--notes <记录.json>`。根据问题选择后续动作。
 
-- `compose` 报阻塞：按 issue 的片段/槽位定位，常见是同一圈重复 iconId、iconId 越界、总轮数超限。
-- `play` 连不上：Bridge 没起或游戏没带调试端口；先 `curl http://127.0.0.1:9451/health`。
-- 播放迟到/超时：多半是并行操作抢 CPU，改串行并放宽 timeout 重跑。
+1. 从 `context.brief` 区分用户目标和制作人假设。查看 `context.current` 的本版观察。只有追溯旧版时才打开完整历史。
+2. 查音色时跟随 `context.reference`。它指向当前版本的完整目录。值为 `null` 时保留图标编号，按版本研究流程补证据。指定文件限定编辑目标，实际提供的素材限定剪混范围。
+3. 从 `project` 摘要选出有意义的对照。用 `--cycles` 查看具体窗口，修改前后用 `--compare` 检查差异。分开核对逻辑状态、设备回读、录音信号和实际听感。
 
-## 产物去向
+## 交付
 
-score 放 `aicomposer/scores/`，生成的作品放 `compositions/`，两者都进仓库。
+回答最重要的问题，给出可复核位置与判断依据。保留作品原有语言和名称。讨论或研究时保持原文件不变。剪辑仅使用已有片段，缺失的声音不凭名称补写。改后核对继承、重复、换装和阻塞，有对应实测才报告播放或听感结果。交接时将单曲取舍保存在工作记录中。

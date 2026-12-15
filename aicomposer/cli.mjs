@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// aicomposer/cli.mjs —— AI 辅助创作命令行入口：compose / check / play
+// aicomposer/cli.mjs —— AI 辅助创作命令行入口：review / compose / check / play
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve, basename } from 'node:path';
 import {
@@ -62,6 +62,8 @@ function printHelp() {
   console.log(`aicomposer —— AI 辅助创作工具
 
 用法：
+  node aicomposer/cli.mjs review <工程.json> [--cycles 6,27] [--compare 新版.json] [--notes 记录.json]
+      只读复核当前工作记录与工程，输出 JSON。查看具体参数用 review --help
   node aicomposer/cli.mjs compose <score.json> [-o <out.json>]
       编排描述 → schemaVersion 2 作品（自动校验并补换装静音）
   node aicomposer/cli.mjs check <composition.json>
@@ -69,7 +71,7 @@ function printHelp() {
   node aicomposer/cli.mjs play <composition.json> [--timeout <ms>] [--url <ws>]
       连 Bridge 整曲播放并回报结果
 
-score 格式见 docs/aicomposer.md。`);
+命令与 score 格式见 docs/handbook.md 的「AI 辅助混音」。`);
 }
 
 function formatIssues(issues, project, onlyErrors) {
@@ -168,8 +170,16 @@ async function runPlay(args) {
 async function main() {
   const argv = process.argv.slice(2);
   const [cmd, ...rest] = argv;
+  if (cmd === 'review') {
+    const { runReview } = await import('./review/project.mjs');
+    try {
+      return runReview(rest, { withContext: true });
+    } catch (error) {
+      fail(error.message);
+    }
+  }
   const args = parseArgs(rest);
-  if (!cmd || cmd === 'help' || args.flags.help) {
+  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h' || args.flags.help) {
     printHelp();
     return;
   }
