@@ -22,7 +22,7 @@ npm run dev
 
 `npm run sim` 构建 Guest 并启动 Bridge/模拟器；首次使用托管界面前先运行 `npm run build` 生成 Host 静态文件。开发模式由 Vite 提供界面。
 
-Bridge 启动时打印[工程库目录](./music-project.md#本地项目库目录)和 `libraryId`。用 `--library-dir` 指定独立目录，例如
+Bridge 启动时打印[工程库目录](./music-project.md#本地项目库目录)和 `libraryId`。指定独立目录时使用绝对路径，可选仓库内 `.data` 下的目录或仓库外的非临时目录。命令行参数 `--library-dir` 优先于环境变量 `IC_LIBRARY_DIR`。
 
 ```powershell
 node packages/bridge/src/server.ts --library-dir D:\Incredibox-Library
@@ -30,16 +30,19 @@ node packages/bridge/src/server.ts --library-dir D:\Incredibox-Library
 
 ### 多实例启动
 
-Bridge 默认使用 `9451`。并行运行时为各实例分配不同端口。`npm run dev` 将 `IC_WS_PORT` 传给 Vite 代理，独立启动 Vite 时用 `IC_BRIDGE_URL` 指定 Bridge。独立模拟器使用单独的 `IC_CDP_PORT`。
+Bridge 默认使用 `9451`。并行运行时为每个 Bridge 分配独立端口和[工程库目录](./music-project.md#多页面并发)。`npm run dev` 按 `IC_WS_PORT` 配置 Vite 代理。若另设 `IC_BRIDGE_URL`，地址必须指向同一 Bridge。
+
+已有 Steam 实例时，可在另一个 PowerShell 窗口启动独立的开发模拟器。`IC_NO_SIM=0` 会启动模拟舞台，`IC_CDP_PORT` 指定它的调试端口。
 
 ```powershell
-$env:IC_WS_PORT = '9461'
-$env:IC_BRIDGE_URL = 'http://127.0.0.1:9461'
+$env:IC_WS_PORT = '9462'
+$env:IC_NO_SIM = '0'
 $env:IC_CDP_PORT = '9233'
+$env:IC_LIBRARY_DIR = Join-Path $PWD.Path '.data\sim\library'
 npm run dev
 ```
 
-通过 `/health` 中的 `library.dir` 和 `libraryId` 核对当前工程库。
+在终端中找到 Vite 打印的地址，打开开发界面。按上例启动后，可访问 `http://127.0.0.1:9462/health`，通过 `library.dir` 和 `library.libraryId` 核对工程库。
 
 ## 使用
 
@@ -147,7 +150,8 @@ node aicomposer/cli.mjs check aicomposer/review/fixtures/review.v2.json
 | 版本不一致 | 手动进入工程版本，或在编辑器点击切换按钮。切换会清空游戏舞台 |
 | 静音一轮的系统耗时偏长 | 对照脚本报告的音频时钟，检查游戏窗口和音频设备。保留游戏测得的循环时长 |
 | 时间未知或起播失准 | 检查循环观测与校准来源；清空舞台可能失去音频相位，不能把任意 BPM 当作对齐 |
-| 转场或密集效果被阻塞 | 按问题位置检查同轮音色冲突和操作耗时，设备限制见 [游戏控制](./game-control.md) |
+| 转场检查显示“阻塞” | 定位片段，检查同轮音色是否重复占用，或[换装耗时](./game-control.md#换装时序)是否超过整轮时长 |
+| 静音、独奏切换过密 | 按提示核对相邻操作的时间间隔。若实际演奏出现延迟，可拉开区间边界 |
 
 开发排障使用 Bridge 的 `GET /health` 和 `GET /state`。游戏内控制台可通过 `window.__INCREDIBOX_AGENT__.status()` 和 `window.__INCREDIBOX_AGENT__.probe()` 读取舞台状态和结构。
 
@@ -159,10 +163,11 @@ node aicomposer/cli.mjs check aicomposer/review/fixtures/review.v2.json
 | npm run dev | Guest watch、Bridge 与 Vite 开发界面 |
 | npm run bridge | 单独运行 Bridge |
 | npm run build | 构建 Guest 与 Host |
-| npm run typecheck | 四个包的类型检查 |
-| npm test | 单元测试与 Host 保存流程集成测试（真实 Bridge + jsdom + fake-indexeddb，使用 `.data/test` 隔离目录） |
+| npm run typecheck | 检查四个包的源码与测试代码类型 |
+| npm test | 四包单测、[模块依赖检查](../scripts/architecture.test.mjs)和 Host 保存流程集成测试。保存测试使用真实 Bridge、jsdom、fake-indexeddb 和 `.data/test` 隔离目录 |
 | npm run test:steam | 连接已运行的 Steam 游戏验收 |
-| npm run test:e2e | 隔离浏览器中的注入、握手和刷新恢复测试 |
-| npm run verify | 类型检查、单测、构建及连接测试 |
+| `npm run test:project -- <工程路径>` | [真机逐轮验收](#真机验收)，会替换当前舞台 |
+| npm run test:e2e | 先运行 `npm run build:guest`。在隔离的 Chrome 或 Edge 模拟舞台核对注入、构建标识、握手和刷新后的探测，关闭页面音频 |
+| npm run verify | 依次执行 `typecheck`、`test`、`build`、`test:e2e`。AI 混音测试与 Steam 真机验收单独运行 |
 | node aicomposer/cli.mjs --help | [AI 辅助混音](#ai-辅助混音)的复核、编译、校验和播放 |
 | npm run test:review | 离线验证技能导航、音色目录、上下文、工程报告与录音分析，需要[录音测量](#录音测量)的依赖 |

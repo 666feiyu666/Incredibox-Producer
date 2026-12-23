@@ -33,11 +33,11 @@ audible(s,u) = hasIcon(s) && !muted(s,u)
                && (solo(u) == null || solo(u) == s)
 ```
 
-`solo(u)` 是位置 u 的独奏目标槽位；同一位置至多一个，重叠则拒绝。
+`solo(u)` 是位置 u 的独奏目标槽位。没有独奏时取 `null`。
 
 静音优先。独奏目标处于静音时全场静音。独奏结束时按各槽的静音状态恢复。相同时间的边界合并求值，循环交界取下一轮起点状态。
 
-撤下角色时清除该槽静音及指向它的独奏。更换音色时保留效果。`hold` 上的效果按继承后的音色校验。
+撤下角色时清除该槽静音及指向它的独奏。换上未占用的音色时保留目标槽效果。选择在用音色时按[移入或互换](./editor.md#编辑操作)处理，涉及的 `hold` 音色按本轮解析结果写为 `set`。移入空槽时，原槽变为 `clear`，目标槽已有的静音区间与移入的区间合并。
 
 ## 排列、复制与历史
 
@@ -51,9 +51,9 @@ audible(s,u) = hasIcon(s) && !muted(s,u)
 
 ## 逻辑编译
 
-编译器展开重复并解析音色继承，按每轮起点及区间边界计算角色状态与变化。指令携带 `clipId / repeatIndex / unit / slotIndex`，内部索引从 0 起，界面从 1 起。
+[逻辑编译器](../packages/shared/src/cycle-compile.ts)展开重复并解析音色继承，按每轮起点及区间边界计算[角色状态](../packages/shared/src/cycle/stage.ts)与变化。指令携带 `clipId / repeatIndex / unit / slotIndex`，内部索引从 0 起，界面从 1 起。
 
-播放采用起播时的作品快照。试听和中途起播先推演前序片段的继承结果。设备规划按舞台能力检查转场和操作时机，返回对应的片段和槽位。
+播放采用起播时的作品快照。试听和中途起播先推演前序片段的继承结果。[设备规划](./game-control.md#换装时序)在逻辑计划上计算准备时间，标出有问题的片段和槽位。计算出的提前量不写回作品，静音和独奏区间保持原样。
 
 ## 保存与校验
 
@@ -77,7 +77,9 @@ Bridge 管理本机工程库。每个库有独立的 `libraryId`，每个工程�
 
 ### 自动保存与提交
 
-Host 将编辑和列表操作写入浏览器草稿，停止修改 400 ms 后提交。Bridge 按工程写入变更内容，校验后原子替换 `library.json`，递增修订号并通知各页面。
+停止编辑 120 ms 后，Host 将变更写入[浏览器草稿](../packages/host/src/app/project/useLocalDraft.ts)。工程库在线且无冲突时，停止编辑 400 ms 后向 Bridge 提交。提交期间继续编辑，新变更会在收到上一次成功回执后再提交。只有回执已覆盖最新编辑时，自动保存才会清除本地草稿。
+
+Bridge 按工程写入变更内容，校验后原子替换 `library.json`，递增修订号并通知各页面。
 
 ### 离线草稿与重连
 
@@ -101,4 +103,4 @@ Bridge 保留最近 20 次提交的清单快照，在删除和恢复前保存原
 
 编辑器按当前工程记录撤销和重做。切换、新建、复制和导入工程时重置编辑历史。工程库可撤销最近一次删除、改名或手动排序。撤销仅作用于该次操作的目标。
 
-[领域模型](../packages/shared/src/cycle-project.ts) · [逻辑编译](../packages/shared/src/cycle-compile.ts) · [工程库](../packages/shared/src/library.ts) · [保存会话](../packages/host/src/app/useCycleProject.ts) · [文件存储](../packages/bridge/src/library-files.ts)
+[领域模型](../packages/shared/src/cycle-project.ts) · [编辑操作](../packages/shared/src/cycle-edits.ts) · [工程库](../packages/shared/src/library.ts) · [保存会话](../packages/host/src/app/useCycleProject.ts) · [文件存储](../packages/bridge/src/library-files.ts)

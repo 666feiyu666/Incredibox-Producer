@@ -30,4 +30,4 @@
 | npm run test:e2e | 浏览器 + 模拟器端到端 |
 | npm run verify | typecheck → test → build → e2e |
 
-游戏原生录制不在产品范围内；出带使用 OBS Studio 等外部工具。
+游戏原生录制不在产品范围内；出带可以使用 OBS Studio 等外部工具。
