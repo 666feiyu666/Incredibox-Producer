@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DEVICE_CAPABILITIES,
+  MAX_CLIP_REPEAT,
+  MAX_TOTAL_CYCLES,
+  expandClipRepeats,
   SIM_CAPABILITIES,
   compileComposition,
   expandRepeats,
@@ -94,6 +97,43 @@ describe('展开与总时长', () => {
     const plan = compileComposition(project, { clipId: 'b', maxCycles: 1 });
     expect(plan.cycles).toHaveLength(1);
     expect(plan.cycles[0]!.occurrence.clipId).toBe('b');
+  });
+
+  it('异常重复次数仍报告错误，前置推演和整曲编译不会按异常值分配内存', () => {
+    const a = clipWith([[1, 0]], { id: 'a', repeat: 1e9 });
+    const b = emptyClip('沿用', 'b');
+    const project = composition([a, b]);
+    const result = compileComposition(project);
+    expect(planExecution(result).blocking).toBe(true);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: 'clip-repeat', clipId: 'a' }));
+    expect(result.totalCycles).toBe(MAX_CLIP_REPEAT + 1);
+    expect(compileComposition(project, { clipId: 'b' }).cycles[0]?.startStage[1]?.iconId).toBe(0);
+    expect(expandClipRepeats(project, 'a')).toBeNull();
+    expect(a.repeat).toBe(1e9);
+  });
+
+  it('总轮数超限时限制诊断工作量，保留已有的阻塞提示', () => {
+    const project = composition(Array.from({ length: MAX_TOTAL_CYCLES / MAX_CLIP_REPEAT + 1 },
+      (_, i) => clipWith([], { id: String(i), repeat: MAX_CLIP_REPEAT })));
+    const plan = compileComposition(project);
+    expect(plan.totalCycles).toBe(MAX_TOTAL_CYCLES);
+    expect(plan.issues).toContainEqual(expect.objectContaining({ code: 'cycles-overflow' }));
+    expect(planExecution(plan).blocking).toBe(true);
+  });
+
+  it('旧事件映射保留每轮 Bonus，空白变化轮和带效果轮的指令顺序一致', () => {
+    const first = clipWith([[0, 0]], { id: 'intro', repeat: 2 });
+    first.bonus = true;
+    const last = clipWith([[1, 2]], { id: 'next', mutes: { 1: [{ start: 250, end: 500 }] } });
+    const project = composition([first, last]);
+    const plan = compileComposition(project);
+    const legacy = planToLegacyProject(plan, project);
+    expect(legacy.events.map(e => [e.bar, e.beat, e.action])).toEqual([
+      [1, 1, 'EQUIP'], [1, 8, 'BONUS'], [2, 8, 'BONUS'],
+      [3, 1, 'CLEAR'], [3, 1, 'EQUIP'], [3, 3, 'MUTE'], [3, 5, 'UNMUTE'],
+    ]);
+    expect(legacy.events.filter(e => e.action !== 'BONUS').map(e => e.id)).toEqual(plan.instructions.map(i => i.id));
+    expect(legacy.events[0]?.iconId).toBe(0);
   });
 
   it('全空片段仍编译出一轮边界（保留时长）', () => {
@@ -217,7 +257,7 @@ describe('槽位三态：沿用 / 指定 / 撤下', () => {
 
     // 关掉前置推演就退化成「没有上一轮」：用于对比与排障
     const bare = compileComposition(project, { clipId: 'b', maxCycles: 1, precedingContext: false });
-    expect(bare.cycles[0]!.startStage[1].iconId).toBeNull();
+    expect(bare.cycles[0]!.startStage[1]?.iconId).toBeNull();
   });
 
   it('沿用与指定音色撞车会在编译期报出来', () => {

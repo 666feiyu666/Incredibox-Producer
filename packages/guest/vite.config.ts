@@ -1,22 +1,10 @@
 import { defineConfig } from 'vite';
-import { createHash } from 'node:crypto';
-import { readFileSync, existsSync } from 'node:fs';
+import pkg from './package.json' with { type: 'json' };
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const wsPort = Number(process.env.IC_WS_PORT ?? 9451);
-
-function bundleStamp(): string {
-  const files = ['src/index.ts', 'src/agent.ts', 'src/transport.ts', 'src/mixer.ts', 'src/audio-clock.ts'];
-  const hash = createHash('sha1');
-  for (const file of files) {
-    const full = resolve(here, file);
-    if (existsSync(full)) hash.update(readFileSync(full));
-  }
-  hash.update(String(Date.now()));
-  return hash.digest('hex').slice(0, 10);
-}
 
 /**
  * Guest 运行时打包：单文件 IIFE，无外部依赖，产出 dist/guest.bundle.js。
@@ -38,8 +26,7 @@ export default defineConfig({
     reportCompressedSize: false,
   },
   define: {
-    __BUNDLE_HASH__: JSON.stringify(bundleStamp()),
-    __AGENT_VERSION__: JSON.stringify(`1.0.${Date.now().toString(36).slice(-4)}`),
+    __AGENT_VERSION__: JSON.stringify(pkg.version),
     __WS_PORT__: JSON.stringify(wsPort),
   },
 });

@@ -1,7 +1,6 @@
 import {
   DEFAULT_RUNTIME_OPTIONS,
   parseComposition,
-  type CompositionProject,
   type GuestCommand,
   type GuestInfo,
   type GuestMessage,
@@ -31,7 +30,6 @@ export class Agent {
   composition: CompositionRunner;
   private link: Link;
   private options: RuntimeOptions;
-  private project: CompositionProject | null = null;
   private injectedAt = Date.now();
   private disposed = false;
   private statusTimer: number | null = null;
@@ -202,12 +200,10 @@ export class Agent {
     }
     switch (cmd.type) {
       case 'project:sync':
-        this.project = cmd.project;
         this.log('info', `乐谱已同步：${cmd.project.title}（${cmd.project.totalBars} 小节）`);
         break;
       case 'transport:play':
         if (cmd.options) this.applyOptions(cmd.options);
-        this.project = cmd.project;
         this.transport.start(cmd.project, cmd.startBar, 'play');
         break;
       case 'transport:stop':
@@ -216,7 +212,6 @@ export class Agent {
         else this.transport.stop();
         break;
       case 'stage:sync':
-        this.project = cmd.project;
         this.transport.syncStage(cmd.project, cmd.bar);
         break;
       case 'stage:clear':

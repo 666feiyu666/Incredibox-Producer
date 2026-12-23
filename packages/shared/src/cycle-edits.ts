@@ -136,7 +136,8 @@ export function expandClipRepeats(
   const index = project.clips.findIndex((clip) => clip.id === clipId);
   const source = project.clips[index];
   if (!source) return null;
-  if (source.repeat <= 1) return { composition: cloneComposition(project), clipIds: [source.id] };
+  if (!Number.isInteger(source.repeat) || source.repeat < 1 || source.repeat > MAX_CLIP_REPEAT) return null;
+  if (source.repeat === 1) return { composition: cloneComposition(project), clipIds: [source.id] };
   const cards: CycleClip[] = [];
   for (let i = 0; i < source.repeat; i += 1) {
     const card = cloneClip(source);

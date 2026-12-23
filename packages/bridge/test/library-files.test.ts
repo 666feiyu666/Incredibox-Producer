@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emptyClip, emptyComposition, serializeComposition, type CycleComposition } from '../../shared/src/index.ts';
@@ -164,6 +164,18 @@ describe('初始化与读取', () => {
 });
 
 describe('写锁', () => {
+  it('旧会话重复关闭不能释放新会话持有的写锁', () => {
+    const dir = tempDir();
+    const first = open(dir);
+    first.close();
+    const second = open(dir);
+    first.close();
+
+    expect(openLibrary({ dir, now })).toMatchObject({ ok: false, reason: 'locked' });
+    second.close();
+    expect(existsSync(libraryPaths(dir).lock)).toBe(false);
+  });
+
   it('第二个会话不能写入同一目录，释放后可以接管', () => {
     const dir = tempDir();
     const first = open(dir);
@@ -204,6 +216,45 @@ describe('写锁', () => {
 });
 
 describe('提交', () => {
+  it('自动快照失败仍返回已提交，重试同一操作不会再生成版本', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const paths = libraryPaths(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    rmSync(paths.recoveryAuto, { recursive: true });
+    writeFileSync(paths.recoveryAuto, 'not a directory');
+    const request = {
+      libraryId: session.libraryId,
+      baseRevision: 1,
+      operationId: nextOp(),
+      currentProjectId: projectId,
+      projects: [{ projectId, composition: comp('作品') }],
+    };
+
+    expect(session.commit(request)).toMatchObject({ ok: true, written: true, revision: 2, maintenance: expect.any(String) });
+    expect(session.commit(request)).toMatchObject({ ok: true, written: false, revision: 2 });
+    expect(session.read().projects[0]!.composition.title).toBe('作品');
+    expect(existsSync(revisionFile(dir, projectId, 3))).toBe(false);
+    expect(readdirSync(paths.tmp)).toEqual([]);
+    session.close();
+  });
+
+  it('项目与恢复记录标识不能越过所属目录', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const before = session.manifestRaw();
+    const outside = join(dir, 'recovery', 'outside.json');
+    writeFileSync(outside, '保留');
+    expect(commitAsIs(session, { projects: [{ projectId: '../outside', composition: comp('作品') }] }))
+      .toMatchObject({ ok: false, reason: 'invalid-content' });
+    expect(session.deleteRecovery('../outside').ok).toBe(false);
+    expect(session.deleteRecovery('auto:../outside').ok).toBe(false);
+    expect(readFileSync(outside, 'utf8')).toBe('保留');
+    expect(session.manifestRaw()).toEqual(before);
+    expect(readdirSync(libraryPaths(dir).tmp)).toEqual([]);
+    session.close();
+  });
+
   it('新内容落成新的不可变版本，只切换指针不产生新版本', () => {
     const dir = tempDir();
     const session = open(dir);
@@ -327,6 +378,34 @@ describe('提交', () => {
 });
 
 describe('恢复点', () => {
+  it('过期恢复不写恢复点，恢复后再编辑跳过已存在的更高版本', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    const edit = (title: string) => commitAsIs(session, { projects: [{ projectId, composition: comp(title) }] });
+    expect(edit('甲').ok).toBe(true);
+    expect(edit('乙').ok).toBe(true);
+    const before = session.manifestRaw();
+    const orphan = revisionFile(dir, projectId, 9);
+    const raw = serializeComposition(comp('中断提交'));
+    writeFileSync(orphan, raw);
+
+    expect(session.restore({ recoveryId: 'auto:2', baseRevision: 2, operationId: nextOp() }))
+      .toMatchObject({ ok: false, reason: 'conflict', storedRevision: 3 });
+    expect(session.manifestRaw()).toEqual(before);
+    expect(session.recoveries().some(entry => entry.kind === 'checkpoint')).toBe(false);
+
+    expect(session.restore({ recoveryId: 'auto:2', baseRevision: 3, operationId: nextOp() }))
+      .toMatchObject({ ok: true, revision: 4 });
+    expect(session.read().projects[0]!.composition.title).toBe('甲');
+    expect(edit('丙')).toMatchObject({ ok: true, revision: 5 });
+    expect(session.read().projects[0]!.contentRevision).toBe(10);
+    expect(readFileSync(orphan, 'utf8')).toBe(raw);
+    expect(session.readRecovery('auto:3')).toMatchObject({ ok: true, issues: [], projects: [{ title: '乙' }] });
+    expect(readdirSync(libraryPaths(dir).tmp)).toEqual([]);
+    session.close();
+  });
+
   it('删除前建立恢复点，并能从恢复点找回项目', () => {
     const dir = tempDir();
     const session = open(dir);
@@ -368,6 +447,7 @@ describe('恢复点', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.message).toContain('恢复点');
+    expect(readdirSync(paths.tmp)).toEqual([]);
     expect(readFileSync(paths.manifest, 'utf8')).toBe(before);
     session.close();
   });
@@ -413,6 +493,28 @@ describe('恢复点', () => {
 });
 
 describe('中断恢复与清理', () => {
+  it('仅由恢复点 pendingProjects 引用的草稿也必须保留', () => {
+    const dir = tempDir();
+    const session = open(dir);
+    const projectId = session.read().projects[0]!.projectId;
+    expect(commitAsIs(session, {
+      projects: [{ projectId, composition: comp('替换时的草稿') }],
+      checkpoint: 'before-replace',
+    }).ok).toBe(true);
+    const checkpoint = session.recoveries().find(entry => entry.kind === 'checkpoint')!;
+    expect(commitAsIs(session, { projects: [{ projectId, composition: comp('后续编辑') }] }).ok).toBe(true);
+    expect(session.deleteRecovery('auto:2').ok).toBe(true);
+
+    const draft = revisionFile(dir, projectId, 2);
+    expect(session.cleanup()).toMatchObject({ ok: true, deleted: 0 });
+    expect(existsSync(draft)).toBe(true);
+    expect(session.deleteRecovery(checkpoint.id).ok).toBe(true);
+    expect(session.cleanup()).toMatchObject({ ok: true, deleted: 2 });
+    expect(existsSync(draft)).toBe(false);
+    expect(session.read().projects[0]!.composition.title).toBe('后续编辑');
+    session.close();
+  });
+
   it('打开时清理残留临时目录，提交点之前的写入不算提交', () => {
     const dir = tempDir();
     const session = open(dir);

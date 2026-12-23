@@ -2,7 +2,7 @@
 import {
   CYCLE_UNITS,
   clipBoundaries,
-  clipById,
+  MAX_TOTAL_CYCLES,
   cloneComposition,
   evaluateClipAt,
   resolveClipIcons,
@@ -14,7 +14,8 @@ import {
   type DesiredStage,
   type ValidationIssue,
 } from './cycle-project.ts';
-import type { CompositionProject, CueEvent } from './types.ts';
+import { clampRepeat, confirmedDuration } from './cycle/model.ts';
+import type { ActionType, CompositionProject, CueEvent } from './types.ts';
 import { SLOT_COUNT } from './types.ts';
 
 /** 旧协议换算尺度：一个循环固定 8 拍（不是音乐拍号） */
@@ -87,25 +88,25 @@ export interface ExpandOptions {
   precedingContext?: boolean;
 }
 
-export function expandRepeats(project: CycleComposition, options: ExpandOptions = {}): CycleOccurrence[] {
-  const out: CycleOccurrence[] = [];
-  const limit = options.maxCycles ?? Number.POSITIVE_INFINITY;
+/** 展开时保留原片段引用，避免每轮都在排列里按 ID 查找。无效重复仍由校验器报告。 */
+function* occurrencesOf(project: CycleComposition, options: ExpandOptions) {
+  const limit = Math.min(options.maxCycles ?? MAX_TOTAL_CYCLES, MAX_TOTAL_CYCLES);
+  let cycleIndex = 0;
   for (const clip of project.clips) {
     if (options.clipId !== undefined && clip.id !== options.clipId) continue;
-    const repeatCount = Math.max(1, Math.round(clip.repeat));
-    for (let repeatIndex = 0; repeatIndex < repeatCount; repeatIndex += 1) {
-      if (out.length >= limit) return out;
-      out.push({
-        cycleIndex: out.length,
-        clipId: clip.id,
-        clipName: clip.name,
-        repeatIndex,
-        repeatCount,
-      });
+    const repeatCount = clampRepeat(clip.repeat);
+    for (let repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++) {
+      if (cycleIndex >= limit) return;
+      const occurrence = { cycleIndex, clipId: clip.id, clipName: clip.name, repeatIndex, repeatCount };
+      yield { clip, occurrence };
+      cycleIndex++;
     }
-    if (options.clipId !== undefined) break;
+    if (options.clipId !== undefined) return;
   }
-  return out;
+}
+
+export function expandRepeats(project: CycleComposition, options: ExpandOptions = {}): CycleOccurrence[] {
+  return Array.from(occurrencesOf(project, options), ({ occurrence }) => occurrence);
 }
 
 const KIND_ORDER: Record<StageChangeKind, number> = { clear: 0, equip: 1, solo: 2, unsolo: 3, unmute: 4, mute: 5 };
@@ -134,14 +135,7 @@ function diffStages(previous: DesiredSlotState[], next: DesiredSlotState[]): Sta
   return changes.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.slotIndex - b.slotIndex);
 }
 
-export function instructionId(part: {
-  clipId: string;
-  repeatIndex: number;
-  cycleIndex: number;
-  unit: number;
-  slotIndex: number;
-  kind: StageChangeKind;
-}): string {
+export function instructionId(part: InstructionSource): string {
   return [part.clipId, part.repeatIndex, part.cycleIndex, part.unit, part.slotIndex, part.kind].join('|');
 }
 
@@ -245,7 +239,7 @@ function resolvedEmptyTargets(clip: CycleClip, stage: DesiredStage, occurrence: 
  */
 export function compileComposition(project: CycleComposition, options: ExpandOptions = {}): LogicalPlan {
   const issues = validateComposition(project);
-  const occurrences = expandRepeats(project, options);
+  const occurrences: CycleOccurrence[] = [];
   const cycles: CyclePlan[] = [];
   const instructions: LogicalInstruction[] = [];
 
@@ -254,24 +248,14 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
   if (options.clipId !== undefined && options.precedingContext !== false) {
     for (const clip of project.clips) {
       if (clip.id === options.clipId) break;
-      const repeatCount = Math.max(1, Math.round(clip.repeat));
-      for (let repeat = 0; repeat < repeatCount; repeat += 1) base = resolveClipIcons(clip, base);
+      // hold / set / clear 的结果在首次应用后就已固定，重复轮无需再次推演。
+      base = resolveClipIcons(clip, base);
     }
   }
 
   let previousEndStage: DesiredSlotState[] = emptyStage();
-  for (const occurrence of occurrences) {
-    const clip = clipById(project, occurrence.clipId);
-    if (!clip) {
-      issues.push({
-        severity: 'error',
-        code: 'clip-missing',
-        message: `展开时找不到片段 ${occurrence.clipId}`,
-        clipId: occurrence.clipId,
-        repeatIndex: occurrence.repeatIndex,
-      });
-      continue;
-    }
+  for (const { clip, occurrence } of occurrencesOf(project, options)) {
+    occurrences.push(occurrence);
     const iconBase = base;
     const startStage = evaluateClipAt(clip, 0, iconBase);
     issues.push(...resolvedIconConflicts(startStage, occurrence));
@@ -299,25 +283,13 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
 
     cycles.push({ occurrence, iconBase, startStage: startStage.slots, boundaryChanges, points });
     previousEndStage = cursor;
-    base = resolveClipIcons(clip, iconBase);
+    base = startStage.slots.map(slot => slot.iconId);
 
-    for (const point of points) {
-      for (const change of point.changes) {
-        instructions.push({
-          ...change,
-          id: instructionId({
-            clipId: occurrence.clipId,
-            repeatIndex: occurrence.repeatIndex,
-            cycleIndex: occurrence.cycleIndex,
-            unit: point.unit,
-            slotIndex: change.slotIndex,
-            kind: change.kind,
-          }),
-          cycleIndex: occurrence.cycleIndex,
-          clipId: occurrence.clipId,
-          repeatIndex: occurrence.repeatIndex,
-          unit: point.unit,
-        });
+    const { cycleIndex, clipId, repeatIndex } = occurrence;
+    for (const { unit, changes } of points) {
+      const position = { cycleIndex, clipId, repeatIndex, unit };
+      for (const change of changes) {
+        instructions.push({ ...change, id: instructionId({ ...change, ...position }), ...position });
       }
     }
   }
@@ -329,15 +301,8 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
     issues,
     totalCycles: occurrences.length,
     snapshot: cloneComposition(project),
-    durationSec: resolveDuration(project),
+    durationSec: confirmedDuration(project),
   };
-}
-
-/** 已确认的参考循环时长（秒）；未确认返回 null（不猜） */
-function resolveDuration(project: CycleComposition): number | null {
-  const { referenceDurationSec, confirmed } = project.timing;
-  if (!confirmed || referenceDurationSec === null || !(referenceDurationSec > 0)) return null;
-  return referenceDurationSec;
 }
 
 function emptyStage(): DesiredSlotState[] {
@@ -350,80 +315,31 @@ function emptyStage(): DesiredSlotState[] {
   }));
 }
 
-// ---------------------------------------------------------------------------
-// 兼容桥接：逻辑计划 → 旧 CompositionProject
-// ---------------------------------------------------------------------------
+const ACTIONS: Record<StageChangeKind, ActionType> = {
+  equip: 'EQUIP', clear: 'CLEAR', solo: 'SOLO', unsolo: 'UNSOLO', mute: 'MUTE', unmute: 'UNMUTE',
+};
 
-/**
- * 把逻辑计划转成旧事件管线能派发的乐谱：
- * 一个展开循环 = 一个 `bar`，`beatsPerBar = 8`，`beat = 1 + u/1000 × 8`，只生成 `u < 1000` 的即时事件。
- * `EQUIP` 目标仍位于循环起点，由设备规划的 prepareAt 指定实际派发位置。
- */
+/** 将已生成的逻辑指令映射到旧事件协议。派发时间仍由执行规划单独决定。 */
 export function planToLegacyProject(plan: LogicalPlan, project: CycleComposition): CompositionProject {
   const beatsPerBar = LEGACY_BEATS_PER_CYCLE;
-  const durationSec =
-    project.timing.confirmed && project.timing.referenceDurationSec !== null && project.timing.referenceDurationSec > 0
-      ? project.timing.referenceDurationSec
-      : null;
+  const durationSec = confirmedDuration(project);
   const events: CueEvent[] = [];
-
-  plan.cycles.forEach((cycle, index) => {
-    const bar = index + 1;
-    for (const point of cycle.points) {
-      if (point.unit >= CYCLE_UNITS) continue;
-      const beat = 1 + (point.unit / CYCLE_UNITS) * beatsPerBar;
-      for (const change of point.changes) {
-        const base = {
-          id: instructionId({
-            clipId: cycle.occurrence.clipId,
-            repeatIndex: cycle.occurrence.repeatIndex,
-            cycleIndex: cycle.occurrence.cycleIndex,
-            unit: point.unit,
-            slotIndex: change.slotIndex,
-            kind: change.kind,
-          }),
-          bar,
-          beat,
-          slotIndex: change.slotIndex,
-        };
-        switch (change.kind) {
-          case 'equip':
-            if (change.iconId === undefined) break;
-            events.push({ ...base, action: 'EQUIP', iconId: change.iconId });
-            break;
-          case 'clear':
-            // Steam 的删除按钮会立即停止当前角色，不能提前截断上一轮。
-            events.push({ ...base, action: 'CLEAR' });
-            break;
-          case 'solo':
-            events.push({ ...base, action: 'SOLO' });
-            break;
-          case 'unsolo':
-            events.push({ ...base, action: 'UNSOLO' });
-            break;
-          case 'mute':
-            events.push({ ...base, action: 'MUTE' });
-            break;
-          case 'unmute':
-            events.push({ ...base, action: 'UNMUTE' });
-            break;
-          default:
-            break;
-        }
-      }
+  const bonusClips = new Set(plan.snapshot.clips.filter(clip => clip.bonus).map(clip => clip.id));
+  let index = 0;
+  // 每轮的指令按时间有序。保留本轮事件之后的 Bonus，包括没有任何角色变化的重复轮。
+  for (const { cycleIndex, clipId, repeatIndex } of plan.occurrences) {
+    const bar = cycleIndex + 1;
+    while (plan.instructions[index]?.cycleIndex === cycleIndex) {
+      const { id, slotIndex, unit, kind, iconId } = plan.instructions[index++]!;
+      const beat = 1 + (unit / CYCLE_UNITS) * beatsPerBar;
+      const event: CueEvent = { id, bar, beat, slotIndex, action: ACTIONS[kind] };
+      if (kind === 'equip') event.iconId = iconId;
+      events.push(event);
     }
-    // 该片段播完后触发游戏 bonus（编排里显式标记的卡片）
-    const bonusClip = clipById(plan.snapshot, cycle.occurrence.clipId);
-    if (bonusClip?.bonus) {
-      events.push({
-        id: `bonus|${cycle.occurrence.clipId}|${cycle.occurrence.repeatIndex}`,
-        bar,
-        beat: beatsPerBar,
-        slotIndex: 0,
-        action: 'BONUS',
-      });
+    if (bonusClips.has(clipId)) {
+      events.push({ id: `bonus|${clipId}|${repeatIndex}`, bar, beat: beatsPerBar, slotIndex: 0, action: 'BONUS' });
     }
-  });
+  }
 
   return {
     title: project.title,

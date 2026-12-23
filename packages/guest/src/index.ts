@@ -1,6 +1,7 @@
 import { AGENT_GLOBAL, DEFAULT_WS_PORT } from '@ic/shared';
 import { Agent } from './agent.ts';
 
+// Bridge 在注入时按实际产物赋值，直接加载本包时使用 dev。
 declare const __BUNDLE_HASH__: string;
 declare const __AGENT_VERSION__: string;
 declare const __WS_PORT__: number;

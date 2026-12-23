@@ -1,4 +1,3 @@
-import type { WebSocket } from 'ws';
 import { describe, expect, it, vi } from 'vitest';
 import { emptyComposition, type BridgeEvent, type GuestInfo, type HostCommand, type PlaybackState } from '@ic/shared';
 import { GameControl } from '../src/control.ts';
@@ -9,7 +8,7 @@ const play: HostCommand = { type: 'composition:play', mode: 'once', composition:
 
 function setup() {
   const events: BridgeEvent[] = [];
-  const socket = { readyState: 1, OPEN: 1, send: (raw: string) => events.push(JSON.parse(raw)) } as WebSocket;
+  const socket = { readyState: 1, OPEN: 1, send: (raw: string) => events.push(JSON.parse(raw)) };
   const hub = new Hub();
   const forward = vi.fn(async () => true);
   const selectVersion = vi.fn(async () => ({ ok: true }));

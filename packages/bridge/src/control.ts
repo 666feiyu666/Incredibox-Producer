@@ -1,7 +1,6 @@
 import type { GuestCommand, HostCommand, VersionSwitchState } from '@ic/shared';
-import type { WebSocket } from 'ws';
 import type { CdpManager } from './cdp.ts';
-import type { Hub } from './hub.ts';
+import type { HostConnection, Hub } from './hub.ts';
 
 /** 所有 Host 共享同一个游戏窗口。首条 tick 到达前以及收尾手势期间也要互斥。 */
 export class GameControl {
@@ -31,7 +30,7 @@ export class GameControl {
     }
   }
 
-  async handle(command: HostCommand, socket: WebSocket): Promise<void> {
+  async handle(command: HostCommand, socket: HostConnection): Promise<void> {
     const hub = this.hub;
     if (command.type === 'hello') return hub.addHost(socket);
     if (command.type === 'ping') {

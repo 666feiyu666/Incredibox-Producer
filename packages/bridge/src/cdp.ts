@@ -1,13 +1,18 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs';
 import { dirname, basename } from 'node:path';
-import { AGENT_GLOBAL, gameVersionPreset, type GuestCommand, type InputOp } from '@ic/shared';
+import { AGENT_GLOBAL, EMIT_BINDING, gameVersionPreset, type GuestCommand, type InputOp } from '@ic/shared';
+import { InputQueue, validPoint, type Point } from './cdp/input-queue.ts';
+import type { CdpSession } from './cdp/session.ts';
+import { allowedPages, pickGameTarget, type CdpTarget } from './cdp/targets.ts';
 
-export interface CdpTarget {
-  id: string;
-  type: string;
-  title: string;
-  url: string;
+export { pickGameTarget, type CdpTarget } from './cdp/targets.ts';
+
+interface CdpOptions {
+  host: string;
+  port: number;
+  bundlePath: string;
+  watch: boolean;
 }
 
 export interface CdpCallbacks {
@@ -15,47 +20,6 @@ export interface CdpCallbacks {
   onGuestReset?(): void;
   onGuestMessage(payload: string): void;
   log(level: 'info' | 'warn' | 'error' | 'success', message: string): void;
-}
-
-/** 只允许同一 Steam 安装目录的选版页和游戏页互相导航。 */
-function steamPages(url: URL): string[] | undefined {
-  if (url.protocol !== 'file:' || url.host || !/\/resources\/app\.asar\/src\/(index|app)\.html$/.test(url.pathname)) {
-    return undefined;
-  }
-  return ['index.html', 'app.html'].map(name => new URL(name, url).href);
-}
-
-function allowedPages(target: CdpTarget): string[] {
-  return steamPages(new URL(target.url)) ?? [target.url.split(/[?#]/)[0]!];
-}
-
-/** 在 CDP target 列表里挑出「游戏主渲染页面」 */
-export function pickGameTarget(targets: CdpTarget[]): CdpTarget | null {
-  let simulator: CdpTarget | null = null;
-  for (const target of targets) {
-    if (target.type !== 'page' || !URL.canParse(target.url)) continue;
-    const url = new URL(target.url);
-    if (target.title === 'Incredibox' && steamPages(url)) return target;
-    if (
-      target.title === 'Incredibox 模拟舞台（开发用）' && url.protocol === 'http:' &&
-      ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) &&
-      /^\/sim\/(?:index\.html)?$/.test(url.pathname)
-    ) simulator ??= target;
-  }
-  return simulator;
-}
-
-type Point = { x: number; y: number };
-
-function validPoint(point?: Point): point is Point {
-  return !!point && Number.isFinite(point.x) && Number.isFinite(point.y) && point.x >= 0 && point.y >= 0;
-}
-
-function validInput(op: InputOp): op is InputOp & (
-  { kind: 'click'; point: Point } | { kind: 'drag'; from: Point; to: Point }
-) {
-  if (!op || (op.delayMs !== undefined && (!Number.isFinite(op.delayMs) || op.delayMs < 0))) return false;
-  return op.kind === 'click' ? validPoint(op.point) : op.kind === 'drag' && validPoint(op.from) && validPoint(op.to);
 }
 
 /**
@@ -77,31 +41,13 @@ export class CdpManager {
   private injectedAt = 0;
   private injectRetries = 0;
   private earlyScriptId: string | null = null;
-  /** 手势执行串行链（避免多个拖拽互相打断） */
-  private inputChain: Promise<void> = Promise.resolve();
-  /** 取消标记仅随待执行批次存活。 */
-  private pendingInputs = new Set<{ runId?: string; cancelled: boolean; wake?: () => void }>();
+  private readonly inputs = new InputQueue(() => this.client);
   private generation = 0;
 
-  private readonly opts: {
-    host: string;
-    port: number;
-    bundlePath: string;
-    watch: boolean;
-  };
+  private readonly opts: CdpOptions;
   private readonly cb: CdpCallbacks;
 
-  // 注意：Node 的 TS 类型擦除（strip-only 模式）不支持参数属性，
-  // 因此这里显式声明字段 + 赋值，才能 `node src/server.ts` 直接跑。
-  constructor(
-    opts: {
-      host: string;
-      port: number;
-      bundlePath: string;
-      watch: boolean;
-    },
-    cb: CdpCallbacks,
-  ) {
+  constructor(opts: CdpOptions, cb: CdpCallbacks) {
     this.opts = opts;
     this.cb = cb;
   }
@@ -127,12 +73,13 @@ export class CdpManager {
   }
 
   async start(): Promise<void> {
+    if (!this.stopped) return;
     this.stopped = false;
-    await this.tick();
     this.pollTimer = setInterval(() => {
       void this.tick();
     }, 1000);
     if (this.opts.watch) this.startWatch();
+    await this.tick();
   }
 
   stop(): void {
@@ -144,8 +91,11 @@ export class CdpManager {
     this.watchTimer = null;
     this.watcher?.close();
     this.watcher = null;
-    void this.client?.close();
+    const client = this.client;
     this.client = null;
+    this.target = null;
+    this.earlyScriptId = null;
+    void client?.close();
   }
 
   /** 旧页面中的延时、排队输入和迟到回执都不能落到新页面。 */
@@ -154,10 +104,7 @@ export class CdpManager {
     this.injectedHash = null;
     this.injectedAt = 0;
     this.injectRetries = 0;
-    for (const batch of this.pendingInputs) {
-      batch.cancelled = true;
-      batch.wake?.();
-    }
+    this.inputs.reset();
     this.cb.onGuestReset?.();
   }
 
@@ -188,8 +135,10 @@ export class CdpManager {
 
   private async connect(): Promise<void> {
     this.connecting = true;
+    const generation = this.generation;
     try {
       const targets = (await this.listTargets()) as CdpTarget[];
+      if (this.stopped || this.generation !== generation) return;
       const target = pickGameTarget(targets);
       if (!target) {
         this.setError(`未找到游戏页面 Target（已探测 ${targets.length} 个）`);
@@ -197,6 +146,10 @@ export class CdpManager {
         return;
       }
       const client = await this.openSession(target);
+      if (this.stopped || this.generation !== generation) {
+        await client.close();
+        return;
+      }
       this.client = client;
       this.target = target;
       this.lastError = null;
@@ -204,6 +157,7 @@ export class CdpManager {
       this.cb.onStatus(true, { target });
       await this.inject('初始化');
     } catch (err) {
+      if (this.stopped || this.generation !== generation) return;
       this.setError(`连接 ${this.opts.host}:${this.opts.port} 失败：${String(err)}`);
       this.cb.onStatus(false, { error: this.lastError ?? undefined });
     } finally {
@@ -233,6 +187,16 @@ export class CdpManager {
       port: this.opts.port,
     })) as unknown as CdpSession;
 
+    try {
+      await this.bindSession(client, target);
+      return client;
+    } catch (error) {
+      await client.close();
+      throw error;
+    }
+  }
+
+  private async bindSession(client: CdpSession, target: CdpTarget): Promise<void> {
     const disconnected = () => {
       if (this.client === client) {
         this.client = null;
@@ -256,10 +220,10 @@ export class CdpManager {
         this.cb.log('warn', `游戏后台渲染不可用，请保持游戏窗口可见（${String(error)}）`);
       }
     }
-    await client.Runtime.addBinding({ name: '__INCREDIBOX_AGENT_EMIT__' });
+    await client.Runtime.addBinding({ name: EMIT_BINDING });
 
     client.on('Runtime.bindingCalled', (event: { name: string; payload: string }) => {
-      if (client === this.client && event.name === '__INCREDIBOX_AGENT_EMIT__') this.cb.onGuestMessage(event.payload);
+      if (client === this.client && event.name === EMIT_BINDING) this.cb.onGuestMessage(event.payload);
     });
 
     const pages = allowedPages(target);
@@ -283,8 +247,6 @@ export class CdpManager {
         if (client === this.client && this.generation === generation) void this.inject('上下文重建');
       }, 250);
     });
-
-    return client;
   }
 
   /** 把 bundle 注入目标页面（幂等：先 dispose 旧实例） */
@@ -318,6 +280,8 @@ export class CdpManager {
     this.injectRetries = 0;
 
     const hash = createHash('sha1').update(source).digest('hex').slice(0, 12);
+    // 两种注入路径共享同一个构建标识。以磁盘上实际读取的产物为准，热更新时也一致。
+    source = `const __BUNDLE_HASH__ = ${JSON.stringify(hash)};\n${source}`;
 
     // 关键：AudioContext 往往在页面加载时就创建好了，而注入发生在那之后 ——
     // 只 patch 构造器会永远抓不到已存在的 ctx。用 addScriptToEvaluateOnNewDocument
@@ -440,77 +404,12 @@ ${source}
     }
   }
 
-  /**
-   * 执行 Guest 请求的手势（真实 CDP 输入）。
-   * Guest 的调度器已经算好坐标和时机，这里只负责"真的把鼠标动起来"。
-   */
-  async executeInputs(
-    ops: InputOp[],
-    context?: { runId?: string; batchId?: number },
-  ): Promise<{ ok: boolean; cancelled?: boolean; queuedMs: number; execMs: number; error?: string }> {
-    const queuedAt = performance.now();
-    const session = this.client;
-    const batch = { runId: context?.runId, cancelled: false, wake: undefined as (() => void) | undefined };
-    this.pendingInputs.add(batch);
-    let batchStart = 0;
-    let failure: string | null = null;
-    // 一次预热可能连发七次拖放。每次只移动到目标点，等松手回执后再按下下一次。
-    this.inputChain = this.inputChain.then(async () => {
-      batchStart = performance.now();
-      try {
-        if (batch.cancelled) return;
-        if (!session) {
-          failure = 'CDP 未连接';
-          return;
-        }
-        if (!Array.isArray(ops) || !ops.length || !ops.every(validInput)) {
-          failure = '输入批次为空或含无效手势';
-          return;
-        }
-        for (const op of ops) {
-          if (op.delayMs && !batch.cancelled) {
-            await new Promise<void>((resolve) => {
-              const timer = setTimeout(resolve, op.delayMs);
-              batch.wake = () => { clearTimeout(timer); resolve(); };
-            });
-            batch.wake = undefined;
-          }
-          if (batch.cancelled) return;
-          if (session !== this.client) {
-            failure = 'CDP 会话已断开或切换';
-            return;
-          }
-          const result = op.kind === 'click'
-            ? await this.click(op.point.x, op.point.y)
-            : await this.drag(op.from, op.to, 1);
-          if (!result.ok) {
-            failure = (op.source ?? op.kind) + ' 执行失败：' + (result.error ?? '未知错误');
-            return;
-          }
-        }
-      } catch (err) {
-        failure = String(err);
-      } finally {
-        this.pendingInputs.delete(batch);
-      }
-    });
-    await this.inputChain;
-    const finishedAt = performance.now();
-    const startedAt = batchStart || queuedAt;
-    const queuedMs = Math.max(0, Math.round(startedAt - queuedAt));
-    const execMs = Math.max(0, Math.round(finishedAt - startedAt));
-    if (failure) return { ok: false, queuedMs, execMs, error: failure };
-    if (batch.cancelled) return { ok: false, cancelled: true, queuedMs, execMs };
-    return { ok: true, queuedMs, execMs };
+  executeInputs(ops: InputOp[], context?: { runId?: string; batchId?: number }) {
+    return this.inputs.executeInputs(ops, context);
   }
 
-  /** 取消某个 runId 尚未执行的输入（正在执行的手势不中断） */
   cancelInputs(runId: string): void {
-    for (const batch of this.pendingInputs) {
-      if (batch.runId !== runId) continue;
-      batch.cancelled = true;
-      batch.wake?.();
-    }
+    this.inputs.cancelInputs(runId);
   }
 
   /** 重载页面（页面被脚本卡死 / 需要从头开始时的逃生通道） */
@@ -529,77 +428,12 @@ ${source}
     }
   }
 
-  /** 真实鼠标点击（合成 DOM 事件对某些框架无效时用这个） */
-  async click(x: number, y: number): Promise<{ ok: boolean; error?: string }> {
-    return this.mouse({ x, y }, { x, y }, 0, 0);
+  click(x: number, y: number) {
+    return this.inputs.click(x, y);
   }
 
-  /** 真实鼠标拖拽（从音色图标拖到小人身上） */
-  async drag(
-    from: { x: number; y: number },
-    to: { x: number; y: number },
-    steps = 12,
-    holdMs = 0,
-  ): Promise<{ ok: boolean; error?: string }> {
-    return this.mouse(from, to, steps, holdMs);
-  }
-
-  private async mouse(
-    from: Point,
-    to: Point,
-    steps: number,
-    holdMs: number,
-  ): Promise<{ ok: boolean; error?: string }> {
-    const client = this.client;
-    if (!client) return { ok: false, error: 'CDP 未连接' };
-    if (!validPoint(from) || !validPoint(to)) return { ok: false, error: '鼠标坐标无效' };
-    const generation = this.generation;
-    let pressed = false;
-    let position = from;
-    const dispatch = async (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', point: Point) => {
-      if (generation !== this.generation && type !== 'mouseReleased') throw Error('游戏页面已重载');
-      if (type === 'mousePressed') pressed = true;
-      await client.Input.dispatchMouseEvent({
-        type,
-        x: point.x,
-        y: point.y,
-        button: type === 'mouseMoved' ? 'none' : 'left',
-        buttons: pressed && type !== 'mouseReleased' ? 1 : 0,
-        clickCount: type === 'mouseMoved' ? 0 : 1,
-        pointerType: 'mouse',
-      });
-      if (type === 'mouseReleased') pressed = false;
-      position = point;
-    };
-    try {
-      if (steps === 1 && holdMs === 0) {
-        // 空场的首次拖放会启动起音倒计时。按协议顺序连续发送同一手势的三个事件，
-        // 避免每段都等一次往返。收齐该手势的回执后，输入队列才可继续。
-        const results = await Promise.allSettled([
-          dispatch('mousePressed', from),
-          dispatch('mouseMoved', to),
-          dispatch('mouseReleased', to),
-        ]);
-        const failure = results.find(result => result.status === 'rejected');
-        if (failure) throw failure.reason;
-        return { ok: true };
-      }
-      await dispatch('mouseMoved', from);
-      await dispatch('mousePressed', from);
-      if (holdMs > 0) await new Promise((resolve) => setTimeout(resolve, holdMs));
-      for (let i = 1; i <= steps; i += 1) {
-        await dispatch('mouseMoved', {
-          x: from.x + ((to.x - from.x) * i) / steps,
-          y: from.y + ((to.y - from.y) * i) / steps,
-        });
-      }
-      await dispatch('mouseReleased', to);
-      return { ok: true };
-    } catch (err) {
-      // 即使某次移动失败，也要在原 CDP 会话的最后已知位置尝试释放鼠标。
-      if (pressed) await dispatch('mouseReleased', position).catch(() => undefined);
-      return { ok: false, error: String(err) };
-    }
+  drag(from: Point, to: Point, steps = 12, holdMs = 0) {
+    return this.inputs.drag(from, to, steps, holdMs);
   }
 
   /** 按可见的菜单、封面和版本按钮导航，页面换代后重新读取状态。 */
@@ -678,46 +512,4 @@ ${source}
       return false;
     }
   }
-}
-
-/** chrome-remote-interface 的最小结构（避免在 Node 侧引入完整类型依赖） */
-interface CdpSession {
-  Emulation: {
-    setFocusEmulationEnabled(params: { enabled: boolean }): Promise<unknown>;
-  };
-  Runtime: {
-    enable(): Promise<unknown>;
-    addBinding(params: { name: string }): Promise<unknown>;
-    evaluate(params: {
-      expression: string;
-      returnByValue?: boolean;
-      awaitPromise?: boolean;
-      userGesture?: boolean;
-      includeCommandLineAPI?: boolean;
-    }): Promise<{
-      result?: { value?: unknown };
-      exceptionDetails?: { text?: string };
-    }>;
-  };
-  Page: {
-    enable(): Promise<unknown>;
-    bringToFront(): Promise<unknown>;
-    reload(params?: { ignoreCache?: boolean }): Promise<unknown>;
-    addScriptToEvaluateOnNewDocument(params: { source: string }): Promise<{ identifier?: string }>;
-    removeScriptToEvaluateOnNewDocument(params: { identifier: string }): Promise<unknown>;
-    captureScreenshot(params?: { format?: string; fromSurface?: boolean }): Promise<{ data?: string }>;
-  };
-  Input: {
-    dispatchMouseEvent(params: {
-      type: 'mouseMoved' | 'mousePressed' | 'mouseReleased';
-      x: number;
-      y: number;
-      button?: 'none' | 'left' | 'right';
-      buttons?: number;
-      clickCount?: number;
-      pointerType?: string;
-    }): Promise<unknown>;
-  };
-  on(event: string, handler: (...args: never[]) => void): void;
-  close(): Promise<void>;
 }

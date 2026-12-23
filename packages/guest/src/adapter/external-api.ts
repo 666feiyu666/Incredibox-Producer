@@ -1,4 +1,4 @@
-import { SIM_GLOBAL, type AdapterKind, type ClockSource, type ProbeReport, type StageSnapshot } from '@ic/shared';
+import { ICON_COUNT, SIM_GLOBAL, SLOT_COUNT, type AdapterKind, type ClockSource, type ProbeReport, type StageSnapshot } from '@ic/shared';
 import { BaseAdapter, type AdapterConfig } from './base.ts';
 
 /** 游戏侧可选的「高层 API」：模拟器与自定义注入脚本都可以实现它 */
@@ -110,6 +110,7 @@ export class ExternalApiAdapter extends BaseAdapter {
       if (stage) {
         stage.iconId = null;
         stage.muted = false;
+        stage.solo = false;
       }
     } catch (err) {
       this.markError(err, 'clearSlot');
@@ -152,12 +153,12 @@ export class ExternalApiAdapter extends BaseAdapter {
     icons: ProbeReport['icons'];
   } {
     return {
-      slots: Array.from({ length: 7 }, (_, i) => ({
+      slots: Array.from({ length: SLOT_COUNT }, (_, i) => ({
         index: i,
         selector: `${this.apiName}.equip(${i}, iconId)`,
         label: `API 槽位 ${i}`,
       })),
-      icons: Array.from({ length: 20 }, (_, i) => ({
+      icons: Array.from({ length: ICON_COUNT }, (_, i) => ({
         index: i,
         selector: `${this.apiName}.equip(slot, ${i})`,
         label: `API 图标 ${i}`,

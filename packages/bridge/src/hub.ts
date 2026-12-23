@@ -1,9 +1,9 @@
-import type { WebSocket } from 'ws';
 import {
   DEFAULT_RUNTIME_OPTIONS,
   SERVER_VERSION,
   type BridgeEvent,
   type CompositionProject,
+  type CycleComposition,
   type GuestInfo,
   type GuestMessage,
   type LogEntry,
@@ -11,7 +11,13 @@ import {
   type PlaybackState,
   type RuntimeOptions,
 } from '@ic/shared';
-import type { CycleComposition, ValidationIssue } from '@ic/shared';
+
+/** Host 通道只需状态和发送能力，连接的监听与关闭由 server 持有。 */
+export interface HostConnection {
+  readonly readyState: number;
+  readonly OPEN: number;
+  send(payload: string): void;
+}
 
 export interface HubState {
   cdpConnected: boolean;
@@ -24,7 +30,7 @@ export interface HubState {
  * Bridge 是唯一知道「CDP 是否连通 / Guest 是否在线」的角色，Host 只是订阅者。
  */
 export class Hub {
-  private hosts = new Set<WebSocket>();
+  private hosts = new Set<HostConnection>();
   private logs: LogEntry[] = [];
   private logSeq = 0;
   private state: HubState = { cdpConnected: false, guest: null, lastTick: null };
@@ -53,7 +59,7 @@ export class Hub {
     return this.state;
   }
 
-  addHost(socket: WebSocket): void {
+  addHost(socket: HostConnection): void {
     this.hosts.add(socket);
     this.sendTo(socket, {
       type: 'welcome',
@@ -66,7 +72,7 @@ export class Hub {
     if (this.state.lastTick) this.sendTo(socket, { type: 'tick', state: this.state.lastTick, options: this.options });
   }
 
-  removeHost(socket: WebSocket): void {
+  removeHost(socket: HostConnection): void {
     this.hosts.delete(socket);
   }
 
@@ -81,7 +87,7 @@ export class Hub {
     }
   }
 
-  sendTo(socket: WebSocket, event: BridgeEvent): void {
+  sendTo(socket: HostConnection, event: BridgeEvent): void {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(event));
   }
 
@@ -91,8 +97,7 @@ export class Hub {
     this.logs.push(entry);
     if (this.logs.length > 400) this.logs.splice(0, this.logs.length - 400);
     // 同时打到 stdout：Bridge 是命令行工具，排障时必须能在终端直接看到日志
-    const color = level === 'error' ? '[31m' : level === 'warn' ? '[33m' : level === 'success' ? '[32m' : '[90m';
-    console.log(`${color}[${source}/${level}][0m ${message}`);
+    console.log(`[${source}/${level}] ${message}`);
     this.broadcast({ type: 'log', entry });
   }
 
@@ -161,7 +166,7 @@ export class Hub {
         this.broadcast({ type: 'issues', scope: msg.scope, ...(msg.runId ? { runId: msg.runId } : {}), issues: msg.issues });
         if (!msg.issues.length) break;
         this.log(
-          msg.issues.some((i: ValidationIssue) => i.severity === 'error') ? 'error' : 'warn',
+          msg.issues.some((i) => i.severity === 'error') ? 'error' : 'warn',
           'guest',
           `片段演奏问题 ${msg.issues.length} 条：${msg.issues[0]?.message ?? ''}`,
         );

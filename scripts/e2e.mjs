@@ -80,7 +80,7 @@ async function main() {
       if (!cdp.connected) return false;
       assert.equal(cdp.target.url, stage);
       return guest?.online && guest.adapterKind === 'sim' && guest.injectedAt > previous &&
-        bundle.hash && guest.injectedAt;
+        bundle.hash && guest.bundleHash === bundle.hash && guest.injectedAt;
     });
     const before = await injected();
     console.log('✓ Bridge 已连接本地模拟器并注入 Guest');

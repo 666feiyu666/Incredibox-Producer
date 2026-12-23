@@ -74,6 +74,61 @@ describe('CDP 目标', () => {
     expect(inject).toHaveBeenCalledTimes(3);
   });
 
+  it('停止后迟到的会话立即释放，不再注入或重启轮询', async () => {
+    vi.useFakeTimers();
+    const opening = Promise.withResolvers<void>();
+    const opened = Promise.withResolvers<{ close: () => Promise<void> }>();
+    const close = vi.fn(async () => {});
+    const inject = vi.fn();
+    const onStatus = vi.fn();
+    const bridge = new CdpManager(
+      { host: '127.0.0.1', port: 9222, watch: false, bundlePath: '' },
+      { onGuestMessage: vi.fn(), onStatus, log: vi.fn() },
+    );
+    Object.assign(bridge, {
+      listTargets: async () => [game],
+      openSession: () => { opening.resolve(); return opened.promise; },
+      inject,
+    });
+    try {
+      const starting = bridge.start();
+      await opening.promise;
+      bridge.stop();
+      opened.resolve({ close });
+      await starting;
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(bridge.connected).toBe(false);
+      expect(bridge.currentTarget).toBeNull();
+      expect(onStatus).not.toHaveBeenCalled();
+      expect(inject).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      bridge.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it('初始化绑定失败也关闭会话，避免失去管理的连接占用游戏', async () => {
+    const { default: CDP } = await import('chrome-remote-interface');
+    const close = vi.fn(async () => {});
+    vi.mocked(CDP).mockResolvedValueOnce({
+      on: vi.fn(), close,
+      Runtime: { enable: async () => {}, addBinding: async () => { throw new Error('binding unavailable'); } },
+      Page: { enable: async () => {} },
+    } as never);
+    const bridge = new CdpManager(
+      { host: '127.0.0.1', port: 9222, watch: false, bundlePath: '' },
+      { onGuestMessage: vi.fn(), onStatus: vi.fn(), log: vi.fn() },
+    );
+    Object.assign(bridge, { listTargets: async () => [sim] });
+    try {
+      await bridge.start();
+      expect(bridge.lastErrorMessage).toContain('binding unavailable');
+      expect(bridge.connected).toBe(false);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally { bridge.stop(); }
+  });
+
   it('没有匹配时跳过浏览器、Host、其他 Electron 程序和远程同名页面', () => {
     expect(pickGameTarget([
       { ...game, url: 'chrome://newtab' },

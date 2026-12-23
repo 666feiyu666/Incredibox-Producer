@@ -319,6 +319,31 @@ describe('Host 保存流程（真实 Bridge）', () => {
     expect(next.get().project.clips[0]?.name).toBe('新片段');
   });
 
+  it('连续操作使用最新草稿，复制、排序和两类撤销只落一份最终结果', async () => {
+    const page = await mount();
+    await waitFor(() => page.get().canEdit, '读取工程库');
+    const actions = page.get();
+    const original = actions.currentProjectId!;
+    act(() => {
+      actions.renameProject(original, '底稿');
+      actions.duplicateProject(original);
+      actions.duplicateProject(original);
+      actions.reorderProjects(2, 0);
+      actions.update(p => ({ ...p, clips: [emptyClip('新增')] }), '新增片段');
+      actions.undo();
+      actions.undoLibraryOp();
+      actions.redo();
+    });
+    expect(page.get().projects.map(p => p.title)).toEqual(['底稿', '底稿 副本', '底稿 副本 2']);
+    expect(page.get().project.title).toBe('底稿 副本 2');
+    expect(page.get().project.clips[0]?.name).toBe('新增');
+    expect(page.get().libraryUndo).toBeNull();
+    await waitFor(() => page.get().saveState === 'saved', '提交连续操作');
+    const stored = await readLibrary();
+    expect(stored.revision).toBe(actions.location!.revision + 1);
+    expect(stored.currentProjectId).toBe(page.get().currentProjectId);
+  });
+
   it('工程改名与片段编辑分开撤销', async () => {
     const page = await mount();
     await waitFor(() => page.get().loadState === 'ready', '读取工程库');
