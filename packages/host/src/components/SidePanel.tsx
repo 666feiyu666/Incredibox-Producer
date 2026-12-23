@@ -78,7 +78,7 @@ export function Settings({ options, onOptions }: {
           <span className="w-12 text-right text-[11px] text-slate-300">{options.offsetMs}ms</span>
         </span>
       </Field>
-      <Field label="换装提前量" hint="拍">
+      <Field label="换装提前量" hint="拍，时间不足时自动提早">
         <NumberInput
           value={options.equipLeadBeats}
           min={0}

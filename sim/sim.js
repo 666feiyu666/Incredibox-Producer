@@ -3,7 +3,7 @@
  * 复刻的最小可验证舞台：
  *   · 7 个小人槽位 + 20 个音色图标
  *   · EQUIP 采用「队列」机制：调用后在下一个小节第 1 拍才发声
- *   · MUTE / UNMUTE 即时生效
+ *   · CLEAR / MUTE / UNMUTE 即时生效
  *   · 全局循环节拍网格（4s / 8 拍 @120BPM），由真实 AudioContext 驱动
  *   · 暴露 window.__INCREDIBOX_SIM__ 供脚本控制（等价于「游戏高层 API」）
  *   · 同时支持真实 HTML5 拖拽 / 指针拖拽 + 点击小人静音，便于验证 DOM 适配层
@@ -173,7 +173,7 @@
     return loc / LOOP_SEC;
   }
 
-  function stopVoice(slot, at) {
+  function stopVoice(slot) {
     const s = slots[slot];
     if (!s.voice) return;
     try {
@@ -205,7 +205,7 @@
     const s = slots[slot];
     if (!s.voice) return;
     const soloActive = slots.some((other, i) => i !== slot && other.solo && other.iconId !== null);
-    const audible = !!s.iconId && !s.muted && (!soloActive || s.solo);
+    const audible = s.iconId !== null && !s.muted && (!soloActive || s.solo);
     s.voice.gain.gain.setTargetAtTime(audible ? s.voice.base : 0, ctx.currentTime, 0.008);
   }
 
@@ -219,6 +219,8 @@
   function equip(slot, iconId) {
     if (slot < 0 || slot >= SLOT_COUNT || iconId < 0 || iconId >= ICON_COUNT) return false;
     ensureAudio();
+    // 连续拖动同一音色时，以最后一次指定的目标槽为准。
+    for (const s of slots) if (s.pending === iconId) s.pending = undefined;
     slots[slot].pending = iconId;
     pushLog('槽位 ' + slot + ' 队列换装 → 图标 ' + iconId + '（下一个循环头生效）');
     render();
@@ -227,9 +229,14 @@
 
   function clearSlot(slot) {
     if (slot < 0 || slot >= SLOT_COUNT) return false;
-    ensureAudio();
-    slots[slot].pending = null;
-    pushLog('槽位 ' + slot + ' 队列清空（下一个循环头生效）');
+    // Guest 在轮头派发清空。立即撤声并取消尚未生效的换装。
+    const s = slots[slot];
+    stopVoice(slot);
+    Object.assign(s, { iconId: null, pending: undefined, muted: false, solo: false });
+    s.appliedAudioTime = ctx ? Number(ctx.currentTime.toFixed(4)) : null;
+    s.appliedLoop = lastLoopIndex;
+    refreshGains();
+    pushLog('槽位 ' + slot + ' 已清空');
     render();
     return true;
   }
@@ -254,16 +261,20 @@
   function applyPending(t) {
     const boundary = loopStartOf(t);
     const loopIndex = Math.round((boundary - t0) / LOOP_SEC);
+    // 先确定整批目的地，避免交换两槽时按遍历顺序清掉刚装上的新角色。
+    const incoming = new Set(slots.map(s => s.pending).filter(id => id !== undefined));
     for (let i = 0; i < SLOT_COUNT; i += 1) {
       const s = slots[i];
-      if (s.pending === undefined) continue;
-      const iconId = s.pending;
+      if (s.pending === undefined && !incoming.has(s.iconId)) continue;
+      const iconId = s.pending ?? null;
       s.pending = undefined;
+      if (s.iconId === iconId) continue;
+      stopVoice(i);
+      s.iconId = iconId;
       if (iconId === null) {
-        stopVoice(i);
-        s.iconId = null;
+        s.muted = false;
+        s.solo = false;
       } else {
-        s.iconId = iconId;
         startVoice(i, iconId);
       }
       s.appliedAudioTime = Number(boundary.toFixed(4));
@@ -305,10 +316,7 @@
       beatsEl.appendChild(dot);
     }
     document.getElementById('clear-all').addEventListener('click', () => {
-      for (let i = 0; i < SLOT_COUNT; i += 1) {
-        setMute(i, true);
-        clearSlot(i);
-      }
+      for (let i = 0; i < SLOT_COUNT; i += 1) clearSlot(i);
     });
     document.getElementById('unmute-all').addEventListener('click', () => {
       for (let i = 0; i < SLOT_COUNT; i += 1) setMute(i, false);
@@ -401,7 +409,6 @@
       if (badge) {
         if (s.pending !== undefined) badge.textContent = '→ ' + ICON_NAMES[s.pending] ;
         else badge.textContent = s.iconId === null ? '空' : ICON_NAMES[s.iconId];
-        if (s.pending === null) badge.textContent = '→ 空';
       }
       if (mark) mark.textContent = s.muted ? 'MUTE' : s.solo ? 'SOLO' : '';
     }

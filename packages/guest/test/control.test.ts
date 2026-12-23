@@ -90,6 +90,34 @@ describe('作品控制与收尾回执', () => {
     expect(equip).toHaveBeenCalledWith(0, 0);
   });
 
+  it('预热首次漏拖后只重试空缺音色，已经在场的角色保持不动', () => {
+    const next = emptyClip();
+    Object.assign(next.slots[0]!, { mode: 'set', iconId: 0 });
+    Object.assign(next.slots[1]!, { mode: 'set', iconId: 1 });
+    vi.spyOn(agent.adapter, 'iconAvailable').mockReturnValue(true);
+    const equip = vi.spyOn(agent.adapter, 'equipIcon').mockImplementation(() => {});
+    const clear = vi.spyOn(agent.adapter, 'clearSlot').mockImplementation(() => {});
+    agent.handle({ ...play, composition: { ...composition, clips: [next] } });
+    vi.advanceTimersByTime(950);
+    expect(equip.mock.calls).toEqual([[1, 1], [1, 1]]);
+    expect(clear).not.toHaveBeenCalled();
+    expect(agent.transport.currentMode).toBe('waitingBoundary');
+    agent.handle({ type: 'composition:stop', runId: play.runId });
+    vi.advanceTimersByTime(1500);
+    expect(equip).toHaveBeenCalledTimes(2);
+  });
+
+  it('空舞台可从空片段起播，按已确认的时长计满一轮，不发送占位手势', () => {
+    stage = emptySnapshot();
+    vi.spyOn(agent.adapter, 'getAudioTime').mockImplementation(() => performance.now() / 1000);
+    agent.handle({ ...play, composition: { ...composition, clips: [emptyClip()] } });
+    vi.advanceTimersByTime(5200);
+    expect(agent.transport.currentMode).toBe('playing');
+    vi.advanceTimersByTime(250);
+    expect(agent.transport.getState()).toMatchObject({ mode: 'idle', completion: { reason: 'end' } });
+    expect(messages.some(m => m.type === 'input:exec')).toBe(false);
+  });
+
   it('拒绝非法重复次数，避免在游戏线程展开异常作品', () => {
     agent.handle({ ...play, composition: { ...composition, clips: [{ ...clip, repeat: 1e9 }] } });
     expect(agent.transport.currentMode).toBe('error');

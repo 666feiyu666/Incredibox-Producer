@@ -65,7 +65,7 @@ function printHelp() {
   node aicomposer/cli.mjs review <工程.json> [--cycles 6,27] [--compare 新版.json] [--notes 记录.json]
       只读复核当前工作记录与工程，输出 JSON。查看具体参数用 review --help
   node aicomposer/cli.mjs compose <score.json> [-o <out.json>]
-      编排描述 → schemaVersion 2 作品（自动校验并补换装静音）
+      编排描述 → schemaVersion 2 作品（保留指定的静音区间，自动规划换装）
   node aicomposer/cli.mjs check <composition.json>
       解析 + 逻辑编译 + 设备执行规划，报告阻塞与提示（有阻塞时退出码非零）
   node aicomposer/cli.mjs play <composition.json> [--timeout <ms>] [--url <ws>]
@@ -90,7 +90,7 @@ function runCompose(args) {
   const result = composeFromScore(score);
 
   if (!result.ok) {
-    console.error(`✗ compose 失败：自动补静音后仍有阻塞`);
+    console.error(`✗ compose 失败：工程校验或执行规划有阻塞`);
     formatIssues(result.issues, result.project, true);
     process.exitCode = 1;
     return;
@@ -102,12 +102,6 @@ function runCompose(args) {
 
   console.log(`✓ 生成 ${out}`);
   console.log(`  ${result.project.clips.length} 圈 · ${result.plan.instructions.length} 条派生指令 · ${result.execution.totalDurationSec?.toFixed(2) ?? '?'}s`);
-  if (result.added.length > 0) {
-    console.log(`  自动补换装静音 ${result.added.length} 处：`);
-    for (const a of result.added) {
-      console.log(`    - 第 ${a.clipIndex + 1} 圈「${a.clipName}」槽位 ${a.slotIndex + 1}`);
-    }
-  }
   const warnings = result.issues.filter((i) => i.severity === 'warning');
   if (warnings.length > 0) {
     console.log(`  非阻塞提示 ${warnings.length} 条：`);

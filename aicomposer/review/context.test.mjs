@@ -6,14 +6,14 @@ import { VERSION_PRESETS } from '@ic/shared';
 import { buildContext, projectSource } from './context.mjs';
 
 const root = new URL('../../', import.meta.url);
-const source = 'compositions/alpha_two.json';
+const source = 'aicomposer/review/fixtures/review.v2.json';
 const project = JSON.parse(readFileSync(new URL(source, root), 'utf8'));
 const alphaReference = '.agents/skills/aicomposer/references/versions/V1_Alpha.md';
 
 test('来源统一为仓库相对路径，CLI 可从其他目录运行', () => {
   assert.equal(projectSource(new URL(source, root)), source);
-  const result = spawnSync(process.execPath, ['../aicomposer/review/context.mjs', './alpha_two.json'], {
-    encoding: 'utf8', cwd: new URL('compositions/', root),
+  const result = spawnSync(process.execPath, ['../context.mjs', './review.v2.json'], {
+    encoding: 'utf8', cwd: new URL('./fixtures/', import.meta.url),
   });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), buildContext(project, source));

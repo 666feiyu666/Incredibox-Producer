@@ -10,10 +10,17 @@ import { review } from './project.mjs';
 import { buildContext } from './context.mjs';
 
 const root = new URL('../../', import.meta.url);
-const source = 'compositions/alpha_two.json';
+const source = 'aicomposer/review/fixtures/review.v2.json';
 const cli = (...args) => spawnSync(process.execPath, ['aicomposer/cli.mjs', ...args], {
   cwd: root, encoding: 'utf8',
 });
+
+function temporaryJson(t, value) {
+  const path = join(tmpdir(), 'review-' + randomUUID() + '.json');
+  writeFileSync(path, JSON.stringify(value), { flag: 'wx' });
+  t.after(() => unlinkSync(path));
+  return path;
+}
 
 // 技术样本始终静音，避免测试依赖作品中的特定编排。
 function silent(id, repeat = 1, bonus = false) {
@@ -64,7 +71,7 @@ test('拒绝无效输入、跨版本和越界轮号', () => {
   assert.throws(() => review(base, { other: { ...base, versionId: 'V1_Alpha' } }), /版本/);
 });
 
-test('现有工程只读复核，逐窗覆盖整轮，统计时长一致', () => {
+test('测试工程只读复核，逐窗覆盖整轮，统计时长一致', () => {
   const json = readFileSync(new URL(source, root), 'utf8');
   const raw = JSON.parse(json);
   const count = raw.clips.reduce((total, clip) => total + clip.repeat, 0);
@@ -102,9 +109,7 @@ test('review 保留反馈，隐藏归档和刚过期的观察，拒绝套用其�
   const notes = buildContext({ ...raw, title: '上次快照' }, source, previous);
   notes.current.decisions.push('旧决策');
   notes.brief.feedback.push('用户反馈');
-  const path = join(tmpdir(), 'review-' + randomUUID() + '.json');
-  writeFileSync(path, JSON.stringify(notes), { flag: 'wx' });
-  t.after(() => unlinkSync(path));
+  const path = temporaryJson(t, notes);
   const result = cli('review', source, '--notes', path);
   assert.equal(result.status, 0, result.stderr);
   const { context } = JSON.parse(result.stdout);
@@ -113,17 +118,19 @@ test('review 保留反馈，隐藏归档和刚过期的观察，拒绝套用其�
   assert.deepEqual(context.brief, notes.brief);
   assert.doesNotMatch(result.stdout, /旧观察|旧决策/);
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), notes);
-  const mismatch = cli('review', 'compositions/alpha_one.json', '--notes', path);
+  const mismatch = cli('review', temporaryJson(t, raw), '--notes', path);
   assert.notEqual(mismatch.status, 0);
   assert.equal(mismatch.stdout, '');
   assert.match(mismatch.stderr, /路径不符/);
 });
 
-test('review 参数和输入错误不输出部分报告', () => {
-  for (const extra of [['--cycles', '0'], ['--compare', 'compositions/brazil-one.json'], ['--notes'], ['--out', 'x']]) {
+test('review 参数和输入错误不输出部分报告', t => {
+  const other = temporaryJson(t, emptyComposition({ versionId: 'V5_Brazil', clips: [silent('other')] }));
+  for (const extra of [['--cycles', '0'], ['--compare', other], ['--notes'], ['--out', 'x']]) {
     const result = cli('review', source, ...extra);
     assert.notEqual(result.status, 0);
     assert.equal(result.stdout, '');
     assert.ok(result.stderr.trim());
+    if (extra[0] === '--compare') assert.match(result.stderr, /同一游戏版本/);
   }
 });

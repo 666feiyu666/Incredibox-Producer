@@ -1,20 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  DEFAULT_DEVICE_CAPABILITIES,
-  SIM_CAPABILITIES,
   VERSION_PRESETS,
   addClip,
   beatsPerCycleFor,
   blockingIssues,
   cloneComposition,
-  compileComposition,
-  describeIssueLocation,
   duplicateClip,
   durationMismatch,
   expandClipRepeats,
   gameVersionPreset,
   moveClipById,
-  planExecution,
+  placeSlotIcon,
   removeClip,
   setClipBonus,
   setClipName,
@@ -24,14 +20,14 @@ import {
   setSoloRanges,
   setVersionId,
   type CompositionPlayMode,
-  type CycleComposition,
   type CycleRange,
   type CycleSlotMode,
   type GuestInfo,
   type SoloRange,
   type RuntimeOptions,
-  type ValidationIssue,
 } from '@ic/shared';
+import { usePlaybackPlan } from './usePlaybackPlan.ts';
+import { TransitionInspector } from '../components/TransitionInspector.tsx';
 import { Settings, SidePanel } from '../components/SidePanel.tsx';
 import {
   WorkspaceStatus,
@@ -41,7 +37,7 @@ import {
 import { Glyph } from '../components/Glyph.tsx';
 import { Arrangement, SongMap } from '../components/Arrangement.tsx';
 import { CycleEditor, type EditorTool } from '../components/CycleEditor.tsx';
-import { Badge, Button, NumberInput, Panel, Select, cx } from '../components/ui.tsx';
+import { Badge, Button, NumberInput, Select, cx } from '../components/ui.tsx';
 import type { CycleProjectStore } from './useCycleProject.ts';
 import type { BridgeApi } from './useBridge.ts';
 
@@ -60,40 +56,6 @@ function gameDuration(guest: GuestInfo | null): number | null {
     return guest.loopDuration;
   }
   return metadata;
-}
-
-function IssueList({ issues, project, onLocate }: {
-  issues: ValidationIssue[];
-  project: CycleComposition;
-  onLocate: (id: string) => void;
-}) {
-  return (
-    <div className="space-y-1 p-2">
-      {issues.map((issue, index) => {
-        const location = describeIssueLocation(issue, project);
-        return (
-          <div
-            key={`${issue.code}-${index}`}
-            className={cx(
-              'rounded-md border px-2 py-1.5 text-[10.5px] leading-relaxed',
-              issue.severity === 'error'
-                ? 'border-rose-900/70 bg-rose-950/40 text-rose-200'
-                : 'border-amber-900/60 bg-amber-950/30 text-amber-200',
-            )}
-          >
-            <div className="mb-0.5 flex items-center gap-1.5">
-              <Badge tone={issue.severity === 'error' ? 'rose' : 'amber'}>
-                {issue.severity === 'error' ? '阻塞' : '提示'}
-              </Badge>
-              {issue.clipId && <button type="button" className="ml-auto truncate text-cyan-200 underline underline-offset-4"
-                onClick={() => onLocate(issue.clipId!)}>{location || '定位片段'}</button>}
-            </div>
-            {issue.message}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 export interface EditorPosition {
@@ -144,7 +106,8 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
   const targetVersion = Number(preset?.id.match(/^V(\d+)_/)?.[1]);
   const version = bridge.version;
   const switching = version?.phase === 'selecting' || version?.phase === 'opening' || version?.phase === 'loading';
-  const showSwitch = real && preset && targetVersion > 0 && game?.id !== preset.id;
+  const showSwitch = real && preset && targetVersion > 0 &&
+    (game?.id !== preset.id || (!guest.gameReady && !guest.gameBlocker));
   const measuredSec = real && (!guest.gameReady || game?.id !== project.versionId) ? null : gameDuration(guest);
   const mismatched = durationMismatch(durationSec, measuredSec);
 
@@ -171,28 +134,9 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
     setDurationInput(project.timing.referenceDurationSec?.toString() ?? '');
   }, [store.currentProjectId, project.versionId, project.timing.referenceDurationSec]);
 
-  const plan = useMemo(() => compileComposition(project), [project]);
-  const validation = plan.issues;
-  const capabilities = bridge.guest?.adapterKind === 'sim' ? SIM_CAPABILITIES : DEFAULT_DEVICE_CAPABILITIES;
-
-  const { arrangeExecution, issues } = useMemo(() => {
-    const common = { equipLeadBeats: options.equipLeadBeats };
-    const startCycle = plan.cycles.findIndex((cycle) => cycle.occurrence.clipId === selectedClip?.id);
-    const arrangeExecution = planExecution(plan, capabilities, common);
-    const fromSelection = startCycle > 0
-      ? planExecution(plan, capabilities, { ...common, startCycle })
-      : arrangeExecution;
-    const single = compileComposition(project, { clipId: selectedClip?.id, maxCycles: 1 });
-    return {
-      arrangeExecution,
-      issues: {
-        full: blockingIssues(arrangeExecution.issues)[0]?.message,
-        arrange: blockingIssues(fromSelection.issues)[0]?.message,
-        once: blockingIssues(planExecution(single, capabilities, common).issues)[0]?.message,
-        loop: blockingIssues(planExecution(single, capabilities, { ...common, loop: true }).issues)[0]?.message,
-      },
-    };
-  }, [plan, project, selectedClip, capabilities, options.equipLeadBeats]);
+  const { plan, arrangeExecution, issues } = usePlaybackPlan(
+    project, selectedClip?.id, guest?.adapterKind === 'sim', options.equipLeadBeats,
+  );
 
   const tick = bridge.tick;
   const waiting = tick?.mode === 'validating' || tick?.mode === 'preparing' || tick?.mode === 'waitingBoundary';
@@ -269,15 +213,15 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
 
   const setIcon = useCallback(
     (clipId: string, slotIndex: number, mode: CycleSlotMode, iconId: number | null = null) => {
-      const result = setSlotMode(store.project, clipId, slotIndex, mode, iconId);
+      const result = mode === 'set' && iconId !== null
+        ? placeSlotIcon(store.project, clipId, slotIndex, iconId)
+        : setSlotMode(store.project, clipId, slotIndex, mode, iconId);
       if (!result.accepted) {
         setBanner({ tone: 'rose', text: result.issues[0]?.message ?? '音色被拒绝' });
         return;
       }
-      store.update((current) => {
-        const applied = setSlotMode(current, clipId, slotIndex, mode, iconId);
-        return applied.accepted ? applied.composition : current;
-      }, mode === 'hold' ? `沿用 S${slotIndex + 1}` : mode === 'clear' ? `撤下 S${slotIndex + 1}` : `音色 S${slotIndex + 1}`);
+      const role = `角色 ${slotIndex + 1}`;
+      store.commit(result.composition, mode === 'hold' ? `${role} 沿用` : mode === 'clear' ? `撤下${role}` : `${role} 音色`);
     },
     [store],
   );
@@ -563,7 +507,7 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
                 onSetMutes={(slotIndex, ranges) => updateMutes(selectedClip.id, slotIndex, ranges)}
                 onSetSolo={ranges => updateSolo(selectedClip.id, ranges)}
                 onToggleBonus={bonus => store.update(p => setClipBonus(p, selectedClip.id, bonus), '片段 Bonus')}
-                issues={validation.filter(issue => issue.clipId === selectedClip.id)}
+                issues={plan.issues.filter(issue => issue.clipId === selectedClip.id)}
               />
             </> : <div className="empty-composition">使用「新建片段」开始编排，空作品也可以保存。</div>}
           </main>
@@ -580,30 +524,7 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
         {panel && <SidePanel title={panel === 'settings' ? '播放设置' : '转场检查'} onClose={() => setPanel(null)}
           onStop={active ? stop : undefined} notice={banner?.text}>
           {panel === 'inspect' && (
-            <div className="flex min-h-0 flex-1 flex-col gap-2">
-              {arrangeExecution.issues.length > 0 && (
-                <Panel title="问题" bodyClassName="overflow-auto">
-                  <IssueList issues={arrangeExecution.issues} project={project} onLocate={locateClip} />
-                </Panel>
-              )}
-              <Panel title="角色变化" bodyClassName="overflow-auto p-2 text-[10.5px] text-slate-400">
-                {arrangeExecution.transitions.filter((t) => t.kind !== 'same').length === 0 ? (
-                  <div className="px-1 py-1 text-emerald-400/80">相邻循环之间没有需要换装的转场</div>
-                ) : (
-                  arrangeExecution.transitions
-                    .filter((t) => t.kind !== 'same')
-                    .map((t, index) => (
-                      <button type="button" key={index} onClick={() => locateClip(t.clipId)}
-                        className="flex w-full items-center justify-between border-b border-slate-800/60 px-1 py-1 last:border-0">
-                        <span>
-                          第 {t.cycleIndex + 1} 轮 · 槽位 {t.slotIndex + 1} · {{ prepare: '装载', clear: '撤下', reuse: '换槽', replace: '换装', same: '沿用' }[t.kind]}
-                        </span>
-                        {!t.ok && <Badge tone="rose">阻塞</Badge>}
-                      </button>
-                    ))
-                )}
-              </Panel>
-            </div>
+            <TransitionInspector execution={arrangeExecution} project={project} onLocate={locateClip} />
           )}
           {panel === 'settings' && <Settings options={options} onOptions={onOptions} />}
         </SidePanel>}

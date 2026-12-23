@@ -414,7 +414,13 @@ export function CycleEditor({
                 }}>
                 <option value="__hold">沿用{slot?.mode === 'hold' && iconId !== null ? ` #${iconId}` : '上一轮'}</option>
                 <option value="">撤下</option>
-                {ICONS.map(icon => <option key={icon.id} value={icon.id}>{iconDisplayLabel(icon.id)}</option>)}
+                {ICONS.map(icon => {
+                  const owner = cycle?.startStage.find(s => s.iconId === icon.id && s.slotIndex !== slotIndex);
+                  const action = owner && (iconId === null
+                    ? ` · 从角色 ${owner.slotIndex + 1} 移入`
+                    : ` · 与角色 ${owner.slotIndex + 1} 互换`);
+                  return <option key={icon.id} value={icon.id}>{iconDisplayLabel(icon.id)}{action}</option>;
+                })}
               </Select>
               {errors.length > 0 && <span className="track-error" title={errors[0]?.message}>!</span>}
               <button type="button" className="quick mute" title="整轮静音 / 取消整轮静音"

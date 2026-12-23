@@ -17,16 +17,25 @@ export interface CdpCallbacks {
   log(level: 'info' | 'warn' | 'error' | 'success', message: string): void;
 }
 
+/** 只允许同一 Steam 安装目录的选版页和游戏页互相导航。 */
+function steamPages(url: URL): string[] | undefined {
+  if (url.protocol !== 'file:' || url.host || !/\/resources\/app\.asar\/src\/(index|app)\.html$/.test(url.pathname)) {
+    return undefined;
+  }
+  return ['index.html', 'app.html'].map(name => new URL(name, url).href);
+}
+
+function allowedPages(target: CdpTarget): string[] {
+  return steamPages(new URL(target.url)) ?? [target.url.split(/[?#]/)[0]!];
+}
+
 /** 在 CDP target 列表里挑出「游戏主渲染页面」 */
 export function pickGameTarget(targets: CdpTarget[]): CdpTarget | null {
   let simulator: CdpTarget | null = null;
   for (const target of targets) {
     if (target.type !== 'page' || !URL.canParse(target.url)) continue;
     const url = new URL(target.url);
-    if (
-      target.title === 'Incredibox' && url.protocol === 'file:' && !url.host &&
-      url.pathname.endsWith('/resources/app.asar/src/app.html')
-    ) return target;
+    if (target.title === 'Incredibox' && steamPages(url)) return target;
     if (
       target.title === 'Incredibox 模拟舞台（开发用）' && url.protocol === 'http:' &&
       ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) &&
@@ -253,12 +262,15 @@ export class CdpManager {
       if (client === this.client && event.name === '__INCREDIBOX_AGENT_EMIT__') this.cb.onGuestMessage(event.payload);
     });
 
-    // 模拟器标签页若导航到其他页面，断开并重新选目标。
+    const pages = allowedPages(target);
     client.on('Page.frameNavigated', ({ frame }: { frame: { parentId?: string; url: string } }) => {
-      if (!frame.parentId && frame.url.split(/[?#]/)[0] !== target.url.split(/[?#]/)[0]) {
-        disconnected();
-        void client.close();
+      if (frame.parentId || client !== this.client) return;
+      if (pages.includes(frame.url.split(/[?#]/)[0]!)) {
+        this.target = { ...target, url: frame.url };
+        return;
       }
+      disconnected();
+      void client.close();
     });
 
     // 页面刷新 / 导航后上下文重建，需要重新注入
@@ -280,8 +292,8 @@ export class CdpManager {
     const client = this.client;
     if (!client || !this.target) return false;
     const generation = this.generation;
-    const page = JSON.stringify(this.target.url.split(/[?#]/)[0]);
-    const match = `window === top && location.href.split(/[?#]/)[0] === ${page}`;
+    const pages = JSON.stringify(allowedPages(this.target));
+    const match = `window === top && ${pages}.includes(location.href.split(/[?#]/)[0])`;
     let source: string;
     try {
       source = readFileSync(this.opts.bundlePath, 'utf8');
@@ -442,8 +454,7 @@ ${source}
     this.pendingInputs.add(batch);
     let batchStart = 0;
     let failure: string | null = null;
-    // 严格串行 + 手势之间留间隔：一次 preheat 可能连发 5~7 个拖拽，
-    // 真机在上一手势还没回位时收到下一个 pointerdown 会直接丢弃。
+    // 一次预热可能连发七次拖放。每次只移动到目标点，等松手回执后再按下下一次。
     this.inputChain = this.inputChain.then(async () => {
       batchStart = performance.now();
       try {
@@ -471,7 +482,7 @@ ${source}
           }
           const result = op.kind === 'click'
             ? await this.click(op.point.x, op.point.y)
-            : await this.drag(op.from, op.to, 3);
+            : await this.drag(op.from, op.to, 1);
           if (!result.ok) {
             failure = (op.source ?? op.kind) + ' 执行失败：' + (result.error ?? '未知错误');
             return;
@@ -561,6 +572,18 @@ ${source}
       position = point;
     };
     try {
+      if (steps === 1 && holdMs === 0) {
+        // 空场的首次拖放会启动起音倒计时。按协议顺序连续发送同一手势的三个事件，
+        // 避免每段都等一次往返。收齐该手势的回执后，输入队列才可继续。
+        const results = await Promise.allSettled([
+          dispatch('mousePressed', from),
+          dispatch('mouseMoved', to),
+          dispatch('mouseReleased', to),
+        ]);
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure) throw failure.reason;
+        return { ok: true };
+      }
       await dispatch('mouseMoved', from);
       await dispatch('mousePressed', from);
       if (holdMs > 0) await new Promise((resolve) => setTimeout(resolve, holdMs));

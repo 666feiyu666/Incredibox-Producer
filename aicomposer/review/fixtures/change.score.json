@@ -1,0 +1,10 @@
+{
+  "title": "换装样例",
+  "versionId": "V1_Alpha",
+  "durationSec": 5.333,
+  "clips": [
+    { "name": "引入", "slots": ["B1", "M1", "E1", null, null, null, null] },
+    { "name": "换装", "slots": ["B2", "M1", "E1", null, null, null, null], "tailMute": [1] },
+    { "name": "换槽", "slots": ["M1", "B2", "E1", null, null, null, null] }
+  ]
+}

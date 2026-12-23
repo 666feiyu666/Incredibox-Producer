@@ -110,8 +110,6 @@ export class CompositionRunner {
         reject('duration-mismatch', `游戏循环为 ${game.loopSec}s，请重新校准作品`);
       } else if (adapter.clockSource === 'override') {
         reject('clock-override', '请关闭手动时钟覆盖，使用游戏音频相位');
-      } else if (!adapter.hasLoopClock && !plan.cycles[startBar - 1]?.startStage.some(s => s.iconId !== null)) {
-        reject('phase-missing', '空舞台起播需要游戏循环相位，请先在游戏中装载一个音色');
       } else {
         const loaded = plan.cycles[startBar - 1]?.startStage.filter(s => s.iconId !== null) ?? [];
         if (loaded.length && !loaded.some(s => game.stage[s.slotIndex]?.iconId === s.iconId) &&

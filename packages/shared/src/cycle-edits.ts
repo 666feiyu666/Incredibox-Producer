@@ -17,6 +17,7 @@ import {
   isValidRange,
   normalizeRanges,
   normalizeSoloRanges,
+  resolveClipIcons,
   slotOf,
   totalCycleCount,
   type CycleClip,
@@ -255,6 +256,49 @@ export function setSlotMode(
       return next;
     }),
   );
+}
+
+/**
+ * 编辑器选择一个在用音色时，交换两条声部。沿用的音色按当前片段解析后固定，
+ * 否则换到另一槽会继承错误的上轮音色。普通音色替换仍沿用目标槽的效果。
+ */
+export function placeSlotIcon(
+  project: CycleComposition,
+  clipId: string,
+  slotIndex: number,
+  iconId: number,
+): EditOutcome {
+  let icons: Array<number | null> = [];
+  for (const clip of project.clips) {
+    icons = resolveClipIcons(clip, icons);
+    if (clip.id !== clipId) continue;
+    const source = icons.indexOf(iconId);
+    const old = icons[slotIndex];
+    if (source < 0 || old === undefined || old === iconId || !slotOf(clip, slotIndex)) break;
+
+    return ok(updateClip(project, clipId, next => {
+      const from = slotOf(next, source)!;
+      const to = slotOf(next, slotIndex)!;
+      from.mode = old === null ? 'clear' : 'set';
+      from.iconId = old;
+      to.mode = 'set';
+      to.iconId = iconId;
+      if (old === null) {
+        // 空的 hold 槽仍可能有作者预设的区间，移入时保留。
+        to.muteRanges = normalizeRanges([...to.muteRanges, ...from.muteRanges]);
+        from.muteRanges = [];
+      } else {
+        [from.muteRanges, to.muteRanges] = [to.muteRanges, from.muteRanges];
+      }
+      for (const range of next.soloRanges) {
+        if (range.slotIndex === source) range.slotIndex = slotIndex;
+        else if (old !== null && range.slotIndex === slotIndex) range.slotIndex = source;
+      }
+      next.soloRanges = normalizeSoloRanges(next.soloRanges);
+      return next;
+    }));
+  }
+  return setSlotMode(project, clipId, slotIndex, 'set', iconId);
 }
 
 /** 拖动一次写入整个槽位的静音区间集合（一次手势 = 一次调用 = 一次撤销） */

@@ -7,6 +7,7 @@ export * from './serialize.ts';
 export * from './cycle-project.ts';
 export * from './cycle-edits.ts';
 export * from './cycle-compile.ts';
+export * from './cycle-execution.ts';
 export * from './library.ts';
 export * from './library-protocol.ts';
 export const AGENT_GLOBAL = '__INCREDIBOX_AGENT__';

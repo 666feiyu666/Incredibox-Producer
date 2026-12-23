@@ -9,7 +9,7 @@ import type { BridgeApi } from '../src/app/useBridge.ts';
 
 const store = {
   project: emptyComposition(), canEdit: true, loadState: 'ready', projects: [], recoveries: [],
-  adoptDuration: vi.fn(), update: vi.fn(), createProject: vi.fn(),
+  adoptDuration: vi.fn(), commit: vi.fn(), update: vi.fn(), createProject: vi.fn(),
 };
 const send = vi.fn(() => true);
 const container = document.createElement('div');
@@ -181,6 +181,14 @@ it('明确提示清空舞台，用户点击后才请求切换，切换期间锁�
   expect(button('试听一次').disabled).toBe(false);
 });
 
+it('选版首页提供切入目标版本的入口，暂停时不显示同版本重开', () => {
+  render({ gameReady: false, gameVersion: undefined });
+  act(() => button('切到 V1 Alpha').click());
+  expect(send).toHaveBeenCalledWith({ type: 'version:select', versionId: 'V1_Alpha', versionIndex: 0 });
+  render({ gameReady: false, gameBlocker: '游戏已暂停' });
+  expect(button('切到 V1 Alpha')).toBeUndefined();
+});
+
 it('切换失败展示 Bridge 的错误消息，允许重试', () => {
   render({ gameVersion: 5 }, 'idle', 1, {
     phase: 'error', versionId: 'V1_Alpha', versionIndex: 0, message: '请先打开游戏版本选择页',
@@ -189,26 +197,54 @@ it('切换失败展示 Bridge 的错误消息，允许重试', () => {
   expect(button('切到 V1 Alpha').disabled).toBe(false);
 });
 
-it('按提前量与选中的起播轮次检查转场，单片段试听不受后续换装影响', () => {
+it('下拉框提示沿用音色的来源，互换只提交一次编辑', () => {
+  const first = emptyClip('首段');
+  Object.assign(first.slots[0]!, { mode: 'set', iconId: 0 });
+  Object.assign(first.slots[1]!, { mode: 'set', iconId: 10 });
+  const next = emptyClip('下一段');
+  store.project.clips = [first, next];
+  render();
+  act(() => button('下一段').click());
+  const option = (slot: number) => container.querySelector<HTMLOptionElement>(
+    `[aria-label="角色 ${slot} 音色"] option[value="10"]`,
+  )!;
+  expect(option(3).textContent).toContain('从角色 2 移入');
+  expect(option(1).textContent).toContain('与角色 2 互换');
+  const select = option(1).closest('select')!;
+  act(() => {
+    select.value = '10';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(store.commit).toHaveBeenCalledTimes(1);
+  const updated = store.commit.mock.calls[0]![0] as typeof store.project;
+  expect(updated.clips[1]!.slots.slice(0, 2).map(s => s.iconId)).toEqual([10, 0]);
+  expect(next.slots.every(s => s.mode === 'hold')).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('无尾静音且首选提前量不足时仍可整曲播放，作品保留原始区间', () => {
   const first = emptyClip('首段');
   first.repeat = 3;
   const second = emptyClip('下一段');
-  Object.assign(first.slots[0]!, { mode: 'set', iconId: 0, muteRanges: [{ start: 800, end: 1000 }] });
+  Object.assign(first.slots[0]!, { mode: 'set', iconId: 0 });
   Object.assign(second.slots[0]!, { mode: 'set', iconId: 1 });
   store.project.clips = [first, second];
   store.project.timing = { confirmed: true, source: 'measured', referenceDurationSec: 5.333 };
   render();
   expect(button('从此片段播放').disabled).toBe(false);
   render({}, 'idle', 2);
-  // 较长的提前量会按静音尾段收窄，较短的提前量仍须容纳实际手势。
   expect(button('从此片段播放').disabled).toBe(false);
   render({}, 'idle', 0.25);
-  expect(button('从此片段播放').disabled).toBe(true);
+  expect(button('从此片段播放').disabled).toBe(false);
+  button('整曲播放').click();
+  expect(send.mock.calls[0]?.at(0)).toMatchObject({ composition: store.project });
+  expect(first.slots[0]!.muteRanges).toEqual([]);
+  expect(store.update).not.toHaveBeenCalled();
   expect(button('试听一次').disabled).toBe(false);
   expect(button('循环试听').disabled).toBe(false);
   act(() => button('下一段').click());
   expect(button('从此片段播放').disabled).toBe(false);
-  expect(button('整曲播放').disabled).toBe(true);
+  expect(button('整曲播放').disabled).toBe(false);
   space();
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'composition:play', startClipId: second.id }));
 });

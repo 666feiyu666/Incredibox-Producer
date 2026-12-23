@@ -19,6 +19,34 @@ describe('CDP 目标', () => {
     expect(pickGameTarget([sim])).toBe(sim);
   });
 
+  it('首页和同目录的混音舞台共享连接，离开游戏目录时释放', async () => {
+    const home = { ...game, url: new URL('index.html', game.url).href };
+    expect(pickGameTarget([sim, home])).toBe(home);
+    expect(pickGameTarget([{ ...home, url: 'file:///C:/Temp/other/index.html' }])).toBeNull();
+    const { default: CDP } = await import('chrome-remote-interface');
+    const close = vi.fn();
+    let navigate!: (event: {frame: {url: string}}) => void;
+    vi.mocked(CDP).mockResolvedValueOnce({
+      on: (event: string, fn: typeof navigate) => { if (event === 'Page.frameNavigated') navigate = fn; },
+      close, Runtime: { enable: vi.fn(), addBinding: vi.fn() }, Page: { enable: async () => {} },
+      Emulation: { setFocusEmulationEnabled: async () => {} },
+    } as never);
+    const bridge = new CdpManager(
+      { host: '127.0.0.1', port: 9222, watch: false, bundlePath: '' },
+      { onGuestMessage: vi.fn(), onStatus: vi.fn(), log: vi.fn() },
+    );
+    Object.assign(bridge, { listTargets: async () => [home], inject: vi.fn() });
+    try {
+      await bridge.start();
+      navigate({ frame: { url: game.url } });
+      expect(bridge.currentTarget?.url).toBe(game.url);
+      expect(bridge.connected).toBe(true);
+      navigate({ frame: { url: game.url.replace('example/', 'other/') } });
+      expect(bridge.connected).toBe(false);
+      expect(close).toHaveBeenCalledOnce();
+    } finally { bridge.stop(); }
+  });
+
   it('Steam 每次连接在注入前保持后台渲染，不激活桌面窗口，模拟器不使用模拟焦点', async () => {
     const { default: CDP } = await import('chrome-remote-interface');
     const focus = vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('unsupported'));
@@ -98,6 +126,17 @@ describe('CDP 串行手势', () => {
     expect(dispatch.mock.calls.map(([e]) => e.buttons)).toEqual([0, 1, 0]);
   });
 
+  it('连续装载直接移动到落点，每次松手后再开始下一次拖拽', async () => {
+    const { bridge, dispatch } = setup();
+    expect(await bridge.executeInputs([drag, drag])).toMatchObject({ ok: true });
+    const gesture = [
+      expect.objectContaining({ type: 'mousePressed', buttons: 1, ...click.point }),
+      expect.objectContaining({ type: 'mouseMoved', buttons: 1, ...drag.to }),
+      expect.objectContaining({ type: 'mouseReleased', buttons: 0, ...drag.to }),
+    ];
+    expect(dispatch.mock.calls.map(([event]) => event)).toEqual([...gesture, ...gesture]);
+  });
+
   it('拖拽中断时尝试释放，报告失败并跳过同批后续动作', async () => {
     const { bridge, dispatch } = setup();
     dispatch.mockImplementation(async (event) => {
@@ -107,7 +146,29 @@ describe('CDP 串行手势', () => {
     await vi.runAllTimersAsync();
     expect(await batch).toMatchObject({ ok: false, error: expect.stringMatching(/equip S0.*move failed/) });
     expect(dispatch.mock.calls.map(([e]) => [e.type, e.buttons])).toEqual([
-      ['mouseMoved', 0], ['mousePressed', 1], ['mouseMoved', 1], ['mouseReleased', 0],
+      ['mousePressed', 1], ['mouseMoved', 1], ['mouseReleased', 0],
+    ]);
+  });
+
+  it('松手失败时重试释放，收到前一次回执以前不发送下一手势', async () => {
+    const { bridge, dispatch } = setup();
+    let fail = true;
+    dispatch.mockImplementation(async event => {
+      if (event.type === 'mouseReleased' && fail) {
+        fail = false;
+        await new Promise(resolve => setTimeout(resolve, 20));
+        throw Error('release failed');
+      }
+    });
+    const first = bridge.executeInputs([drag]);
+    const next = bridge.executeInputs([click]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(dispatch).toHaveBeenCalledTimes(3);
+    await vi.runAllTimersAsync();
+    expect(await first).toMatchObject({ ok: false, error: expect.stringContaining('release failed') });
+    expect(await next).toMatchObject({ ok: true });
+    expect(dispatch.mock.calls.map(([e]) => e.type)).toEqual([
+      'mousePressed', 'mouseMoved', 'mouseReleased', 'mouseReleased', 'mouseMoved', 'mousePressed', 'mouseReleased',
     ]);
   });
 

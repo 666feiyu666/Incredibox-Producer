@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "title": "复核样例",
+  "versionId": "V1_Alpha",
+  "timing": {
+    "referenceDurationSec": 5.333,
+    "source": "manual",
+    "confirmed": true
+  },
+  "clips": [
+    {
+      "id": "rhythm",
+      "name": "节奏",
+      "repeat": 2,
+      "slots": [
+        {"slotIndex": 0, "mode": "set", "iconId": 0, "muteRanges": []},
+        {"slotIndex": 1, "mode": "set", "iconId": 7, "muteRanges": [{"start": 0, "end": 250}]},
+        {"slotIndex": 2, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 3, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 4, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 5, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 6, "mode": "hold", "iconId": null, "muteRanges": []}
+      ],
+      "soloRanges": [],
+      "bonus": false
+    },
+    {
+      "id": "change",
+      "name": "换装",
+      "repeat": 1,
+      "slots": [
+        {"slotIndex": 0, "mode": "set", "iconId": 1, "muteRanges": []},
+        {"slotIndex": 1, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 2, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 3, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 4, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 5, "mode": "hold", "iconId": null, "muteRanges": []},
+        {"slotIndex": 6, "mode": "hold", "iconId": null, "muteRanges": []}
+      ],
+      "soloRanges": [
+        {"slotIndex": 1, "start": 500, "end": 750}
+      ],
+      "bonus": false
+    }
+  ]
+}

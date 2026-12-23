@@ -10,6 +10,7 @@ import {
   moveClipById,
   muteWholeCycle,
   parseComposition,
+  placeSlotIcon,
   removeClip,
   serializeComposition,
   setClipRepeat,
@@ -151,6 +152,32 @@ describe('槽位与区间编辑', () => {
       iconId: 7,
       muteRanges: [{ start: 0, end: 250 }],
     });
+  });
+
+  it('把沿用的音色与另一声部互换，保留效果和原作品，一次生成完整结果', () => {
+    const first = clipWith([[0, 0], [1, 7]]);
+    const second = emptyClip('沿用', 'swap');
+    second.slots[0]!.muteRanges = [{ start: 20, end: 40 }];
+    second.soloRanges = [{ slotIndex: 1, start: 50, end: 60 }];
+    const project = composition([first, second]);
+    const result = placeSlotIcon(project, second.id, 0, 7);
+    const next = result.composition.clips[1]!;
+    expect(result.accepted).toBe(true);
+    expect(next.slots[0]).toMatchObject({ mode: 'set', iconId: 7, muteRanges: [] });
+    expect(next.slots[1]).toMatchObject({ mode: 'set', iconId: 0, muteRanges: [{ start: 20, end: 40 }] });
+    expect(next.soloRanges[0]?.slotIndex).toBe(0);
+    expect(second.soloRanges[0]?.slotIndex).toBe(1);
+    expect(second.slots[0]?.mode).toBe('hold');
+  });
+
+  it('移入空槽时原槽变为空，音色和效果只保留一份', () => {
+    const clip = clipWith([[0, 0]], { mutes: { 0: [{ start: 0, end: 200 }] } });
+    Object.assign(clip.slots[2]!, { mode: 'hold', muteRanges: [{ start: 150, end: 230 }] });
+    clip.soloRanges = [{ slotIndex: 0, start: 250, end: 500 }];
+    const next = placeSlotIcon(composition([clip]), clip.id, 2, 0).composition.clips[0]!;
+    expect(next.slots[0]).toMatchObject({ mode: 'clear', iconId: null, muteRanges: [] });
+    expect(next.slots[2]).toMatchObject({ mode: 'set', iconId: 0, muteRanges: [{ start: 0, end: 230 }] });
+    expect(next.soloRanges).toEqual([{ slotIndex: 2, start: 250, end: 500 }]);
   });
 
   it('同一片段内不能把同一音色配到两个槽位', () => {

@@ -1,17 +1,18 @@
-// aicomposer/score.mjs —— 编排描述（score）解析 + 编译成 schemaVersion 2 作品 + 自动补换装静音
+// aicomposer/score.mjs —— 编排描述（score）解析 + 编译成 schemaVersion 2 作品
 import {
   ICONS,
+  CYCLE_UNITS,
+  emptyClip,
+  emptyComposition,
   SLOT_COUNT,
   compileComposition,
   planExecution,
-  blockingIssues,
   serializeComposition,
-  validateComposition,
   DEFAULT_DEVICE_CAPABILITIES,
 } from '@ic/shared';
 
-/** 换装静音窗口：本圈结尾 [TAIL_START, 1000) 静音 */
-const TAIL_START = 875; // 默认提前一轮的 1/8 开始换装
+// 仅显式指定 tailMute 时，轮尾八分之一静音。
+const TAIL_START = CYCLE_UNITS * 7 / 8;
 
 const PREFIX_TO_GROUP = { B: 'beats', E: 'effects', M: 'melodies', V: 'voices' };
 
@@ -45,7 +46,7 @@ function validateScore(score) {
   if (!score || typeof score !== 'object') fail('score 必须是一个 JSON 对象');
   if (typeof score.title !== 'string' || score.title.trim() === '') fail('score.title 必填');
   if (typeof score.versionId !== 'string' || score.versionId === '') fail('score.versionId 必填');
-  if (typeof score.durationSec !== 'number' || !(score.durationSec > 0)) fail('score.durationSec 必须是正数（秒）');
+  if (!Number.isFinite(score.durationSec) || score.durationSec <= 0) fail('score.durationSec 必须是正数（秒）');
   const source = score.timingSource ?? 'manual';
   if (!['measured', 'manual', 'legacy-estimate', 'unknown'].includes(source)) {
     fail(`score.timingSource 非法：${JSON.stringify(score.timingSource)}`);
@@ -67,29 +68,22 @@ function validateScore(score) {
 }
 
 function buildClip(clip, index) {
-  const tail = new Set(Array.isArray(clip.tailMute) ? clip.tailMute : []);
-  const slots = clip.slots.map((value, slotIndex) => {
-    const iconId = parseIcon(value);
-    const mode = iconId === null ? 'clear' : 'set';
-    const muteRanges = iconId !== null && tail.has(slotIndex) ? [{ start: TAIL_START, end: 1000 }] : [];
-    return { slotIndex, mode, iconId, muteRanges };
-  });
-  return {
-    id: `ac-${String(index + 1).padStart(2, '0')}`,
-    name: clip.name,
-    repeat: 1,
-    slots,
-    focusRanges: [],
-    soloRanges: [],
-    bonus: clip.bonus === true,
-  };
+  const result = emptyClip(clip.name, `ac-${String(index + 1).padStart(2, '0')}`);
+  const tail = new Set(clip.tailMute);
+  for (const slot of result.slots) {
+    slot.iconId = parseIcon(clip.slots[slot.slotIndex]);
+    slot.mode = slot.iconId === null ? 'clear' : 'set';
+    if (slot.iconId !== null && tail.has(slot.slotIndex)) {
+      slot.muteRanges.push({ start: TAIL_START, end: CYCLE_UNITS });
+    }
+  }
+  result.bonus = clip.bonus === true;
+  return result;
 }
 
 export function scoreToComposition(score) {
   validateScore(score);
-  const clips = score.clips.map(buildClip);
-  return {
-    schemaVersion: 2,
+  return emptyComposition({
     title: score.title,
     versionId: score.versionId,
     timing: {
@@ -97,54 +91,15 @@ export function scoreToComposition(score) {
       source: score.timingSource ?? 'manual',
       confirmed: true,
     },
-    clips,
-  };
-}
-
-function hasTailMute(slot) {
-  return slot.muteRanges.some((r) => r.start <= TAIL_START && r.end >= 1000);
-}
-
-/**
- * 自动补换装静音：凡是「上一圈某槽位直接换成另一音色、且结尾没有静音」的转场，
- * 给上一圈该槽位补 [TAIL_START,1000)，避免 planExecution 因换装窗口不足而阻塞。
- * 返回补了哪些位置，供命令行报告。
- */
-export function autoTailMute(clips) {
-  const added = [];
-  for (let i = 1; i < clips.length; i += 1) {
-    const prev = clips[i - 1];
-    const next = clips[i];
-    for (let s = 0; s < SLOT_COUNT; s += 1) {
-      const prevSlot = prev.slots[s];
-      if (!prevSlot) continue;
-      const before = prevSlot.iconId;
-      const after = next.slots[s]?.iconId ?? null;
-      if (before === null || after === null || before === after) continue;
-      if (hasTailMute(prevSlot)) continue;
-      prevSlot.muteRanges.push({ start: TAIL_START, end: 1000 });
-      added.push({ clipIndex: i - 1, clipName: prev.name, slotIndex: s });
-    }
-  }
-  return added;
+    clips: score.clips.map(buildClip),
+  });
 }
 
 export function composeFromScore(score) {
   const project = scoreToComposition(score);
-  const added = autoTailMute(project.clips);
-
-  const issues = validateComposition(project);
-  const errors = blockingIssues(issues);
-  if (errors.length > 0) {
-    return { ok: false, project, added, issues };
-  }
   const plan = compileComposition(project);
   const execution = planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { mode: 'arrange' });
-  const blocking = blockingIssues(execution.issues);
-  if (blocking.length > 0) {
-    return { ok: false, project, added, issues: execution.issues };
-  }
-  return { ok: true, project, added, issues: execution.issues, plan, execution };
+  return { ok: !execution.blocking, project, issues: execution.issues, plan, execution };
 }
 
 export function compositionToJson(project) {

@@ -125,7 +125,7 @@ export interface ProbeReport {
 export interface RuntimeOptions {
   /** 全局偏移微调（-50ms ~ +50ms），补偿音频输出设备缓冲延迟 */
   offsetMs: number;
-  /** 换装提前量（拍），在目标小节前这么多拍派发 EQUIP */
+  /** 首选换装提前量（版本网格拍），实际按设备手势预算调整 */
   equipLeadBeats: number;
   /** 前瞻窗口（毫秒） */
   lookaheadMs: number;

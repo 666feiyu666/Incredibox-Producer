@@ -4,7 +4,7 @@
 
 ## 启动
 
-使用 Node.js >= 22.18 和 npm。在 Steam 启动选项填入 `--remote-debugging-port=9222`，启动 Incredibox，进入混音舞台。全屏时也可以切回编辑器，让编辑器覆盖游戏。仓库根目录运行
+使用 Node.js >= 22.18 和 npm。在 Steam 启动选项填入 `--remote-debugging-port=9222`，启动 Incredibox。可在选版首页连接，再从编辑器切到作品对应的舞台。全屏时也可以切回编辑器，让编辑器覆盖游戏。仓库根目录运行
 
 ```powershell
 npm install
@@ -56,7 +56,7 @@ npm run dev
 完整工程验收会替换当前舞台。进入 V1 Alpha 后运行
 
 ```powershell
-npm run test:project -- compositions/alpha_two.json
+npm run test:project -- aicomposer/review/fixtures/review.v2.json
 ```
 
 脚本沿用 CLI 播放通道，在每轮稳定区间核对角色、静音和独奏，结束时核对自然结束回执和舞台静音。CLI 的 cue 计数只含定时派发，循环头直接应用的快照另计。输出电平需另测。
@@ -70,9 +70,9 @@ npm run test:project -- compositions/alpha_two.json
 ### 复核作品
 
 ```powershell
-node aicomposer/cli.mjs review compositions/alpha_one.json
-node aicomposer/cli.mjs review compositions/alpha_one.json --cycles 6,27
-node aicomposer/cli.mjs check compositions/alpha_one.json
+node aicomposer/cli.mjs review aicomposer/review/fixtures/review.v2.json
+node aicomposer/cli.mjs review aicomposer/review/fixtures/review.v2.json --cycles 1,3
+node aicomposer/cli.mjs check aicomposer/review/fixtures/review.v2.json
 ```
 
 `review <工程> [--notes <记录>] [--cycles <轮号列表>] [--compare <新版工程>]` 读取一次主工程，输出 JSON。标准输出只含报告。输入无效、记录来源不匹配、轮号越界或跨版本比较时，命令报错并返回非零退出码。
@@ -104,7 +104,7 @@ node aicomposer/cli.mjs check compositions/alpha_one.json
 
 ### 简化描述与编译
 
-`node aicomposer/cli.mjs compose <文件.score.json> [-o <输出.json>]` 将[已有 score](../aicomposer/scores/alpha-two.score.json) 编译成[作品文件](./music-project.md)。默认在同目录生成去掉 `.score` 的 JSON。指定独立输出位置，避免覆盖原工程。
+`node aicomposer/cli.mjs compose <文件.score.json> [-o <输出.json>]` 将[换装示例](../aicomposer/review/fixtures/change.score.json) 编译成[作品文件](./music-project.md)。默认在同目录生成去掉 `.score` 的 JSON。指定独立输出位置，避免覆盖原工程。
 
 | 输入字段 | 含义 |
 | --- | --- |
@@ -114,7 +114,7 @@ node aicomposer/cli.mjs check compositions/alpha_one.json
 | `slots` 各项 | `null` 撤下，数字 0–19 或 B1–B5、E1–E5、M1–M5、V1–V5 指定音色。四组依次对应编号 0–4、5–9、10–14、15–19。见[音色目录](../packages/shared/src/icons.ts) |
 | `tailMute`、`bonus` | 可选。前者为从 0 开始的槽位下标列表，给相应角色加轮尾静音 `[875,1000)`。后者为 `true` 时标记 Bonus |
 
-同槽直接换成另一音色时，编译器在前一轮自动补齐缺少的尾静音，随后校验并执行设备规划。仍有阻塞时不写文件。简化描述逐轮指定全部槽位。要保留 `hold`、独奏或任意区间，直接编辑 v2 作品。
+只在明确指定 `tailMute` 时写入尾静音。相邻轮同槽替换和跨槽换装由[设备规划](./game-control.md#换装时序)安排，有阻塞时不写文件。简化描述逐轮指定全部槽位。要保留 `hold`、独奏或任意区间，直接编辑 v2 作品。
 
 ### 校验与播放
 
@@ -130,7 +130,7 @@ node aicomposer/cli.mjs check compositions/alpha_one.json
 | 新增版本后找不到资料 | 核对[版本预设](../packages/shared/src/icons.ts)和同名资料文件。将资料链接到[技能入口](../.agents/skills/aicomposer/SKILL.md)或[版本研究](../.agents/skills/aicomposer/references/versions/study.md)，运行 `npm run test:review` |
 | 比较结果与手动数卡片不同 | 从 [project.mjs](../aicomposer/review/project.mjs) 对照 [shared 编译器](../packages/shared/src/cycle-compile.ts) 的展开轮号与继承结果，检查两次导出是否保留了相同的片段 ID |
 | 录音低电平与目标静音不一致 | 用 [audio.py](../aicomposer/review/audio.py) 的实际分析起点核对轮头，再查[回读与录音的差异](../.agents/skills/aicomposer/references/music/audio.md#对齐后仍有矛盾) |
-| 编译后多出尾静音或播放中断 | 分别检查 [score.mjs](../aicomposer/score.mjs) 的换装处理和 [play.mjs](../aicomposer/play.mjs) 的运行 ID、超时与结束回执 |
+| 换装时尾音缩短或播放中断 | 检查[转场检查面板](./editor.md#编排布局)中的提前量和 [play.mjs](../aicomposer/play.mjs) 的运行 ID、超时与结束回执 |
 
 ## 排障
 
@@ -143,11 +143,11 @@ node aicomposer/cli.mjs check compositions/alpha_one.json
 | 游戏后台渲染未生效 | 重启 Bridge（使用 `npm run dev` 时重启开发服务）。若 Bridge 终端提示不支持后台渲染，暂时让游戏窗口部分可见 |
 | 舞台被占用 | 退出暂停、菜单、随机模式、录制或回放。等待其他客户端结束演奏及收尾，再重新播放 |
 | 收尾超时、游戏重载或断连 | 回到混音舞台，核实角色、独奏及静音状态，必要时手动静音。重连后从目标片段重新播放 |
-| 全空后起音失准或静音被阻塞 | 在空轮保留一个整轮静音的角色，或让下一轮从可听角色开始。见[舞台操作](./game-control.md#舞台操作) |
+| 全空后起音失准或短暂出声 | 在空轮保留一个整轮静音的角色，或让下一轮从可听角色开始。见[舞台操作](./game-control.md#舞台操作) |
 | 版本不一致 | 手动进入工程版本，或在编辑器点击切换按钮。切换会清空游戏舞台 |
 | 静音一轮的系统耗时偏长 | 对照脚本报告的音频时钟，检查游戏窗口和音频设备。保留游戏测得的循环时长 |
 | 时间未知或起播失准 | 检查循环观测与校准来源；清空舞台可能失去音频相位，不能把任意 BPM 当作对齐 |
-| 转场或密集效果被阻塞 | 按问题位置检查音色占用、空槽和尾部静音窗口；设备限制见 [游戏控制](./game-control.md) |
+| 转场或密集效果被阻塞 | 按问题位置检查同轮音色冲突和操作耗时，设备限制见 [游戏控制](./game-control.md) |
 
 开发排障使用 Bridge 的 `GET /health` 和 `GET /state`。游戏内控制台可通过 `window.__INCREDIBOX_AGENT__.status()` 和 `window.__INCREDIBOX_AGENT__.probe()` 读取舞台状态和结构。
 

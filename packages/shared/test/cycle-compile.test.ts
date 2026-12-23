@@ -4,6 +4,8 @@ import {
   SIM_CAPABILITIES,
   compileComposition,
   expandRepeats,
+  equipReleaseSlots,
+  steamStartLeadSec,
   parseInstructionId,
   planExecution,
   planToLegacyProject,
@@ -261,19 +263,17 @@ describe('旧事件管线桥接', () => {
 });
 
 describe('设备执行规划（先检查再执行）', () => {
-  const tailMuteProject = (): CycleComposition => {
-    const p = clipWith([[0, 0]], { id: 'p', name: 'P' });
-    const q = clipWith([[0, 3]], { id: 'q', name: 'Q' });
-    return composition([p, q]);
-  };
-
-  it('同槽位换音色但没有安全窗口 → 阻塞并定位到片段', () => {
-    const plan = compileComposition(tailMuteProject());
-    const execution = planExecution(plan, SIM_CAPABILITIES);
-    expect(execution.blocking).toBe(true);
-    const blocked = execution.issues.find((i) => i.code === 'transition-blocked')!;
-    expect(blocked.clipId).toBe('q');
-    expect(blocked.slotIndex).toBe(0);
+  it.each([SIM_CAPABILITIES, DEFAULT_DEVICE_CAPABILITIES])('同槽直接换音色，无需给上一轮补静音', device => {
+    const p = clipWith([[0, 0]], { id: 'p' });
+    const q = clipWith([[0, 3]], { id: 'q' });
+    const plan = compileComposition(composition([p, q]));
+    const before = structuredClone(plan);
+    const execution = planExecution(plan, device);
+    expect(execution.blocking).toBe(false);
+    expect(execution.transitions).toContainEqual(expect.objectContaining({ kind: 'replace', ok: true }));
+    expect(execution.prepareAt.get(1)).toBeLessThan(1000);
+    expect(plan).toEqual(before);
+    expect(p.slots[0]!.muteRanges).toEqual([]);
   });
 
   it('给上一片段留出尾部静音后即可执行', () => {
@@ -360,14 +360,18 @@ describe('独奏编译', () => {
 });
 
 describe('Steam 循环边界', () => {
-  it('全空后按首次拖放对齐，拦截静音键尚未启用时的静音请求', () => {
+  it('全空后按首次拖放对齐，首次装载静音只给出提示', () => {
     const gap = clipWith([], { id: 'gap' });
     const next = clipWith([[0, 0]], { id: 'next' });
     const project = composition([gap, next], 5.3333);
     expect(planExecution(compileComposition(project)).prepareAt.get(1)).toBe(972);
     next.slots[0]!.muteRanges = [{ start: 0, end: 500 }];
     const plan = compileComposition(project);
-    expect(planExecution(plan).issues).toContainEqual(expect.objectContaining({ code: 'cold-mute', clipId: 'next' }));
+    const execution = planExecution(plan);
+    expect(execution.blocking).toBe(false);
+    expect(execution.issues).toContainEqual(expect.objectContaining({
+      severity: 'warning', code: 'cold-mute', clipId: 'next',
+    }));
     expect(planExecution(plan, SIM_CAPABILITIES).blocking).toBe(false);
     expect(planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { startCycle: 1 }).blocking).toBe(false);
   });
@@ -379,25 +383,107 @@ describe('Steam 循环边界', () => {
     expect(events.find(e => e.action === 'MUTE')?.beat).toBeCloseTo(8.8);
   });
 
-  it('提前量受静音尾段限制，保留尾音', () => {
+  it('已有静音尾段足够时保留尾音，提前量太短时自动留出手势时间', () => {
     const p = clipWith([[0, 0], [1, 1]], { id: 'p', mutes: { 0: [{ start: 900, end: 1000 }] } });
     const q = clipWith([[0, 3], [1, 1]], { id: 'q' });
     const plan = compileComposition(composition([p, q]));
-    expect(planExecution(plan).blocking).toBe(false);
     expect(planExecution(plan).prepareAt.get(1)).toBe(900);
-    expect(planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { equipLeadBeats: 0.25 }).blocking).toBe(true);
-    expect(planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { startCycle: 1 }).blocking).toBe(false);
+    const sooner = planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { equipLeadBeats: 0.25 });
+    expect(sooner.blocking).toBe(false);
+    expect(sooner.prepareAt.get(1)).toBeGreaterThanOrEqual(900);
+    expect(sooner.prepareAt.get(1)).toBeLessThan(969);
+    expect(planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { startCycle: 1 }).prepareAt.size).toBe(0);
   });
 
-  it('直接搬移仍被占用的图标及超过串行预算的换装应阻塞', () => {
-    const p = clipWith([[0, 0], [1, 1]], { id: 'p', mutes: {
-      0: [{ start: 750, end: 1000 }], 1: [{ start: 750, end: 1000 }],
-    } });
-    const q = clipWith([[2, 0]], { id: 'q' });
+  it('静音尾段太短时提前撤场，作品上的静音区间不变', () => {
+    const p = clipWith([[0, 0], [1, 1]], { id: 'p', mutes: { 0: [{ start: 990, end: 1000 }] } });
+    const q = clipWith([[0, 3], [1, 1]], { id: 'q' });
+    const plan = compileComposition(composition([p, q]));
+    const execution = planExecution(plan);
+    expect(execution.blocking).toBe(false);
+    expect(execution.prepareAt.get(1)).toBeLessThan(990);
+    expect(plan.cycles[0]!.points.map(p => p.unit)).toEqual([0, 990]);
+  });
+
+  it('原位交换、搬入空位与普通撤下并存，仅提前释放目标槽和图标的占用者', () => {
+    const p = clipWith([[0, 0], [1, 1], [2, 2], [3, 3], [4, 4]], { id: 'p' });
+    const q = clipWith([[0, 1], [1, 0], [4, 4], [5, 2]], { id: 'q' });
+    const plan = compileComposition(composition([p, q], 5.333));
+    const [previous, next] = plan.cycles;
+    expect(equipReleaseSlots(previous!.startStage, next!.startStage)).toEqual([0, 1, 2]);
+    const execution = planExecution(plan);
+    expect(execution.blocking).toBe(false);
+    expect(execution.transitions.filter(t => t.kind === 'reuse').map(t => t.slotIndex)).toEqual([0, 1, 5]);
+    expect(execution.prepareAt.get(1)).toBeLessThan(820);
+    expect(execution.issues.some(i => i.code === 'cold-mute')).toBe(false);
+  });
+
+  it('本轮结束时才要撤下的其他角色能保持相位', () => {
+    const p = clipWith([[0, 0], [1, 1]], { id: 'p' });
+    const q = clipWith([[2, 0]], { id: 'q', mutes: { 2: [{ start: 0, end: 1000 }] } });
+    const result = planExecution(compileComposition(composition([p, q])));
+    expect(result.issues).toEqual([]);
+    expect(result.transitions).toContainEqual(expect.objectContaining({ kind: 'reuse', ok: true }));
+  });
+
+  it('短提前量可自动扩展，整轮放不下时才阻塞并定位到目标片段', () => {
+    const p = clipWith([[0, 0], [1, 1]], { id: 'p' });
     const r = clipWith([[0, 2], [1, 3]], { id: 'r' });
-    expect(planExecution(compileComposition(composition([p, q]))).transitions)
-      .toContainEqual(expect.objectContaining({ kind: 'reuse', ok: false }));
-    expect(planExecution(compileComposition(composition([p, r], 5.3333))).blocking).toBe(false);
-    expect(planExecution(compileComposition(composition([p, r], 4))).blocking).toBe(true);
+    const execution = planExecution(compileComposition(composition([p, r], 4)));
+    expect(execution.blocking).toBe(false);
+    expect(execution.prepareAt.get(1)).toBeLessThan(875);
+    // 串行点击、退场和两次拖放约需 0.535s，额外补拖的时间不足也能尝试。
+    const tight = planExecution(compileComposition(composition([p, r], 0.6)));
+    expect(tight.blocking).toBe(false);
+    expect(tight.prepareAt.get(1)).toBe(0);
+    const tooShort = planExecution(compileComposition(composition([p, r], 0.25)));
+    expect(tooShort.blocking).toBe(true);
+    expect(tooShort.issues).toContainEqual(expect.objectContaining({
+      code: 'transition-blocked', clipId: 'r', slotIndex: 0,
+    }));
+    expect(tooShort.prepareAt.size).toBe(0);
+  });
+
+  it('全员轮换按两批的图标释放时间提前准备，直接沿用的角色可维持相位', () => {
+    const first = clipWith([[0, 0], [1, 1], [2, 2]], { id: 'p' });
+    const next = clipWith([[0, 1], [1, 2], [2, 0]], { id: 'q', mutes: { 2: [{ start: 0, end: 500 }] } });
+    const plan = () => planExecution(compileComposition(composition([first, next], 5.333)));
+    const full = plan();
+    expect(full.blocking).toBe(false);
+    expect(full.issues.some(i => i.code === 'cold-mute')).toBe(false);
+    expect(full.prepareAt.get(1)).toBeLessThan(660);
+    first.slots[3]!.mode = next.slots[3]!.mode = 'set';
+    first.slots[3]!.iconId = next.slots[3]!.iconId = 3;
+    expect(plan().prepareAt.get(1)).toBeGreaterThan(750);
+  });
+
+  it('多角色空场起音给串行拖放预留时间', () => {
+    const p = clipWith([], { id: 'p' });
+    const q = clipWith([[0, 2], [1, 3], [2, 4]], { id: 'q' });
+    const execution = planExecution(compileComposition(composition([p, q], 5.3333)));
+    expect(execution.blocking).toBe(false);
+    expect(steamStartLeadSec(7)).toBeGreaterThan(steamStartLeadSec(1));
+    expect(steamStartLeadSec(3)).toBe(steamStartLeadSec(1));
+    expect(execution.prepareAt.get(1)).toBeLessThanOrEqual(972);
+  });
+
+  it('V9 一拍按 16 格计算，旧事件管线保留 8 拍换算尺度', () => {
+    const p = clipWith([[0, 0]], { id: 'p' });
+    const q = clipWith([[0, 0], [1, 2]], { id: 'q' });
+    const project = { ...composition([p, q], 5.053), versionId: 'V9_Wekiddy' };
+    const plan = compileComposition(project);
+    const unit = planExecution(plan).prepareAt.get(1)!;
+    expect(Math.abs(unit - 937.5)).toBeLessThanOrEqual(0.5);
+    expect(planToLegacyProject(plan, project).beatsPerBar).toBe(8);
+  });
+
+  it('首轮和中途起播都检查密集效果，跳过起播前的轮次', () => {
+    const a = clipWith([[0, 1]], { id: 'a', mutes: { 0: [{ start: 100, end: 101 }] } });
+    const b = clipWith([[0, 1]], { id: 'b', mutes: { 0: [{ start: 200, end: 201 }] } });
+    const plan = compileComposition(composition([a, b], 5.333));
+    const dense = (startCycle: number) => planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { startCycle })
+      .issues.filter(i => i.code === 'dense-modifiers').map(i => i.clipId);
+    expect(dense(0)).toEqual(['a', 'b']);
+    expect(dense(1)).toEqual(['b']);
   });
 });
