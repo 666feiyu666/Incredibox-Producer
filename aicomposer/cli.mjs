@@ -11,6 +11,7 @@ import {
   DEFAULT_DEVICE_CAPABILITIES,
 } from '@ic/shared';
 import { composeFromScore, compositionToJson } from './score.mjs';
+import { formatBonuses } from './bonuses.mjs';
 import { playComposition } from './play.mjs';
 
 function fail(message) {
@@ -67,7 +68,7 @@ function printHelp() {
   node aicomposer/cli.mjs compose <score.json> [-o <out.json>]
       编排描述 → schemaVersion 2 作品（保留指定的静音区间，自动规划换装）
   node aicomposer/cli.mjs check <composition.json>
-      解析 + 逻辑编译 + 设备执行规划，报告阻塞与提示（有阻塞时退出码非零）
+      解析 + 逻辑编译 + 设备执行规划，报告 Bonus、预计时长、阻塞与提示（有阻塞时退出码非零）
   node aicomposer/cli.mjs play <composition.json> [--timeout <ms>] [--url <ws>]
       连 Bridge 整曲播放并回报结果
 
@@ -101,7 +102,8 @@ function runCompose(args) {
   writeFileSync(out, compositionToJson(result.project), 'utf8');
 
   console.log(`✓ 生成 ${out}`);
-  console.log(`  ${result.project.clips.length} 圈 · ${result.plan.instructions.length} 条派生指令 · ${result.execution.totalDurationSec?.toFixed(2) ?? '?'}s`);
+  console.log(`  ${result.plan.cycles.length} 轮 · ${result.plan.instructions.length} 条派生指令 · 基础时长 ${result.execution.totalDurationSec?.toFixed(2) ?? '?'}s`);
+  console.log(formatBonuses(result.plan));
   const warnings = result.issues.filter((i) => i.severity === 'warning');
   if (warnings.length > 0) {
     console.log(`  非阻塞提示 ${warnings.length} 条：`);
@@ -124,9 +126,10 @@ function runCheck(args) {
   const warnings = execution.issues.filter((i) => i.severity === 'warning');
 
   console.log(
-    `作品「${parsed.project.title}」：${parsed.project.clips.length} 个片段 · ${plan.cycles.length} 轮 · ${plan.instructions.length} 条逻辑指令 · ` +
+    `作品「${parsed.project.title}」：${parsed.project.clips.length} 个片段 · ${plan.cycles.length} 轮 · ${plan.instructions.length} 条逻辑指令 · 基础时长 ` +
       `${execution.totalDurationSec?.toFixed(2) ?? '?'}s`,
   );
+  console.log(formatBonuses(plan));
   if (blocking.length > 0) {
     console.error(`✗ ${blocking.length} 个阻塞：`);
     formatIssues(blocking, parsed.project, true);
@@ -149,6 +152,7 @@ async function runPlay(args) {
     process.exitCode = 1;
     return;
   }
+  if (parsed.project.clips.some(clip => clip.bonus)) console.log(formatBonuses(compileComposition(parsed.project)));
   const result = await playComposition(parsed.project, {
     timeoutMs: args.flags.timeout ?? 0,
     url: args.flags.url,

@@ -42,7 +42,7 @@ export function Settings({ options, onOptions }: {
 }) {
   return (
     <div className="play-settings">
-      <Field label="自动触发 Bonus">
+      <Field label="自动触发 Bonus" hint="仅用于手动舞台，演奏时按片段标记">
         <span className="flex items-center gap-1.5 text-[11px] text-slate-300">
           <input
             type="checkbox"

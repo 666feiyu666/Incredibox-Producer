@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EMIT_BINDING, emptyClip, emptyComposition, emptySnapshot, type GuestMessage } from '@ic/shared';
+import { EMIT_BINDING, emptyClip, emptyComposition, emptySnapshot, setRepeatBonus, type GuestMessage } from '@ic/shared';
 import { Agent } from '../src/agent.ts';
 
 describe('作品控制与收尾回执', () => {
@@ -116,6 +116,67 @@ describe('作品控制与收尾回执', () => {
     vi.advanceTimersByTime(250);
     expect(agent.transport.getState()).toMatchObject({ mode: 'idle', completion: { reason: 'end' } });
     expect(messages.some(m => m.type === 'input:exec')).toBe(false);
+  });
+
+  function playFourthBonus(ready: boolean) {
+    const { adapter } = agent;
+    const loopSec = composition.timing.referenceDurationSec!;
+    const audioTime = () => performance.now() / 1000;
+    vi.spyOn(adapter, 'hasLoopClock', 'get').mockReturnValue(true);
+    vi.spyOn(adapter, 'playing', 'get').mockReturnValue(true);
+    vi.spyOn(adapter, 'getAudioTime').mockImplementation(audioTime);
+    vi.spyOn(adapter, 'getLoopDuration').mockReturnValue(loopSec);
+    vi.spyOn(adapter, 'getLoopStartTime').mockImplementation(() => Math.floor(audioTime() / loopSec) * loopSec);
+    vi.spyOn(adapter, 'getLoopProgress').mockImplementation(() => (audioTime() % loopSec) / loopSec);
+    vi.mocked(adapter.setMute).mockImplementation((slot, muted) => {
+      stage[slot]!.muted = muted;
+      adapter.resyncStage();
+    });
+    const autoBonus = vi.spyOn(adapter, 'setAutoBonus');
+    const trigger = vi.spyOn(adapter, 'triggerBonus');
+    if (ready) trigger.mockImplementation(() => {
+      document.body.innerHTML = '<div class="video show"></div>';
+      return true;
+    });
+
+    const choir = emptyClip('The Choir');
+    choir.repeat = 4;
+    [1, 3, 7, 10, 14].forEach((iconId, i) => {
+      Object.assign(choir.slots[i]!, { mode: 'set', iconId });
+      Object.assign(stage[i]!, { iconId, muted: true });
+    });
+    const selected = setRepeatBonus({ ...composition, clips: [choir] }, choir.id, 3, true);
+    agent.handle({ ...play, mode: 'arrange', composition: selected });
+    // 先等到第一个真实循环头，再完整走过前三轮。
+    vi.advanceTimersByTime(Math.ceil(4 * loopSec * 1000) + 50);
+    expect(agent.transport.currentBar).toBe(4);
+    expect(trigger).not.toHaveBeenCalled();
+    expect(autoBonus.mock.calls).toEqual([[false]]);
+    vi.advanceTimersByTime(Math.ceil(loopSec * 900));
+    expect(trigger).toHaveBeenCalledTimes(1);
+    return { trigger, autoBonus, clipId: selected.clips[3]!.id };
+  }
+
+  it('单独选择第四轮 Bonus，动画结束前保持受控，随后自然收尾并恢复自动触发', () => {
+    const { trigger, autoBonus } = playFourthBonus(true);
+    vi.advanceTimersByTime(16_000);
+    expect(agent.transport.currentMode).toBe('playing');
+    expect(autoBonus.mock.calls).toEqual([[false]]);
+    document.body.replaceChildren();
+    vi.advanceTimersByTime(6000);
+    expect(agent.transport.getState()).toMatchObject({ mode: 'idle', completion: { runId: 'r1', reason: 'end' } });
+    expect(stage.every(slot => slot.iconId === null || slot.muted)).toBe(true);
+    expect(autoBonus.mock.calls).toEqual([[false], [true]]);
+    expect(trigger).toHaveBeenCalledTimes(1);
+    expect(messages.filter(m => m.type === 'cue' && m.cue.action === 'BONUS')).toMatchObject([{ cue: { bar: 4 } }]);
+  });
+
+  it('编曲匹配但游戏按钮未就绪时定位第四轮并恢复自动触发', () => {
+    const { autoBonus, clipId } = playFourthBonus(false);
+    expect(agent.transport.getState()).toMatchObject({ mode: 'error', completion: { runId: 'r1', reason: 'error' } });
+    expect(messages).toContainEqual(expect.objectContaining({ type: 'issues', runId: 'r1',
+      issues: [expect.objectContaining({ code: 'game-control', clipId, message: expect.stringContaining('就绪按钮') })] }));
+    expect(autoBonus.mock.calls).toEqual([[false], [true]]);
   });
 
   it('拒绝非法重复次数，避免在游戏线程展开异常作品', () => {

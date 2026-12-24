@@ -2,6 +2,7 @@ import { type CSSProperties, useMemo, useRef, useState } from 'react';
 import {
   CYCLE_UNITS,
   SLOT_COUNT,
+  type BonusCycle,
   type CyclePlan,
   ICONS,
   beatToUnits,
@@ -50,7 +51,9 @@ export interface CycleEditorProps {
   onSetSlotMode: (slotIndex: number, mode: CycleSlotMode, iconId?: number | null) => void;
   onSetMutes: (slotIndex: number, ranges: CycleRange[]) => void;
   onSetSolo: (ranges: SoloRange[]) => boolean;
-  onToggleBonus: (bonus: boolean) => void;
+  bonus?: BonusCycle;
+  onOpenBonus: () => void;
+  onToggleBonus: () => void;
   issues: ValidationIssue[];
 }
 
@@ -75,6 +78,8 @@ export function CycleEditor({
   onSetSlotMode,
   onSetMutes,
   onSetSolo,
+  bonus,
+  onOpenBonus,
   onToggleBonus,
   issues,
 }: CycleEditorProps) {
@@ -358,6 +363,7 @@ export function CycleEditor({
   const tools = [
     { id: 'select', label: '选择' }, { id: 'mute', label: '静音' }, { id: 'solo', label: '独奏' },
   ] as const;
+  const bonusLabel = bonus?.match?.name ?? (bonus?.status === 'unknown' ? '手动标记' : clip.bonus ? '组合不完整' : '查看组合');
   const pointerEvents = {
     onPointerMove: moveDrag, onPointerUp: endDrag, onPointerCancel: () => setDrag(null),
   };
@@ -380,10 +386,17 @@ export function CycleEditor({
           <Glyph name="snap" />吸附 {snap ? '1 拍' : '关'}
         </Button>
         <span className="tool-meta">{beatsPerCycle} 拍{durationSec !== null && ` · ${durationSec.toFixed(2)} 秒`}</span>
-        <Button variant={clip.bonus ? 'active' : 'ghost'} aria-pressed={!!clip.bonus} className="bonus"
-          title="在本轮尾部请求游戏播放 Bonus" onClick={() => onToggleBonus(!clip.bonus)}>
-          <Glyph name="bonus" />Bonus
-        </Button>
+        <div className="bonus-tools" role="group" aria-label="片段 Bonus">
+          <Button variant={clip.bonus ? 'active' : 'ghost'} aria-pressed={!!clip.bonus} className="bonus"
+            title={clip.repeat > 1 ? `为本片段全部 ${clip.repeat} 轮切换 Bonus` : '在本轮尾部请求游戏播放 Bonus'}
+            onClick={onToggleBonus}>
+            <Glyph name="bonus" />Bonus{clip.repeat > 1 && ` ×${clip.repeat}`}
+          </Button>
+          <Button variant="ghost" aria-haspopup="dialog" aria-label={`查看 Bonus 组合与轮次，${bonusLabel}`}
+            title="查看组合、缺失音色与全曲轮次" data-status={bonus?.status} onClick={onOpenBonus}>
+            {bonusLabel}<Glyph name="down" size={14} />
+          </Button>
+        </div>
       </div>
       <div className="tracks" style={{ '--step': `${100 / beatsPerCycle}%` } as CSSProperties}>
         <div className="track ruler-row">

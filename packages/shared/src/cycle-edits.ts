@@ -184,6 +184,22 @@ export function setClipBonus(project: CycleComposition, clipId: string, bonus: b
   return updateClip(project, clipId, (clip) => ({ ...clip, bonus }));
 }
 
+/** 只修改指定的一次重复。实际发生变化时才展开，整次编辑仍只生成一份作品。 */
+export function setRepeatBonus(
+  project: CycleComposition,
+  clipId: string,
+  repeatIndex: number,
+  bonus: boolean,
+): CycleComposition {
+  const clip = clipById(project, clipId);
+  if (!clip || (clip.bonus ?? false) === bonus) return project;
+  if (!Number.isInteger(repeatIndex) || repeatIndex < 0 || repeatIndex >= clip.repeat) return project;
+  if (clip.repeat === 1) return setClipBonus(project, clipId, bonus);
+  const expanded = expandClipRepeats(project, clipId);
+  const target = expanded?.clipIds[repeatIndex];
+  return expanded && target ? setClipBonus(expanded.composition, target, bonus) : project;
+}
+
 export function setClipRepeat(project: CycleComposition, clipId: string, repeat: number): EditOutcome {
   if (!Number.isInteger(repeat) || repeat < 1 || repeat > MAX_CLIP_REPEAT) {
     return reject(

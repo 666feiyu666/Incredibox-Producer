@@ -8,6 +8,7 @@ import {
   duplicateClip,
   durationMismatch,
   expandClipRepeats,
+  expandRepeats,
   gameVersionPreset,
   moveClipById,
   placeSlotIcon,
@@ -15,10 +16,12 @@ import {
   setClipBonus,
   setClipName,
   setClipRepeat,
+  setRepeatBonus,
   setSlotMode,
   setSlotMuteRanges,
   setSoloRanges,
   setVersionId,
+  type BonusCycle,
   type CompositionPlayMode,
   type CycleRange,
   type CycleSlotMode,
@@ -27,6 +30,7 @@ import {
   type RuntimeOptions,
 } from '@ic/shared';
 import { usePlaybackPlan } from './usePlaybackPlan.ts';
+import { BonusPanel } from '../components/BonusPanel.tsx';
 import { TransitionInspector } from '../components/TransitionInspector.tsx';
 import { Settings, SidePanel } from '../components/SidePanel.tsx';
 import {
@@ -76,7 +80,9 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
   const [selectedClipId, setSelectedClipId] = useState<string | null>(position?.clipId ?? null);
   const [tool, setTool] = useState<EditorTool>(position?.tool ?? 'select');
   const [snap, setSnap] = useState(position?.snap ?? true);
-  const [panel, setPanel] = useState<'settings' | 'inspect' | null>(null);
+  const [panel, setPanel] = useState<'settings' | 'inspect' | 'bonus' | null>(null);
+  const openBonus = () => setPanel('bonus');
+  const bonusSplit = useRef<{ source: string; target: string } | null>(null);
   const locateClip = (id: string) => { setSelectedClipId(id); setPanel(null); };
   const [banner, setBanner] = useState<{ tone: 'cyan' | 'rose' | 'amber'; text: string } | null>(null);
   const timeEdit = useRef<HTMLDetailsElement>(null);
@@ -126,7 +132,10 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
 
   useEffect(() => {
     if (project.clips.length > 0 && !project.clips.some((clip) => clip.id === selectedClipId)) {
-      setSelectedClipId(project.clips[0]!.id);
+      // 逐轮标记展开后，撤销和重做都回到同一轮所在的片段。
+      const split = bonusSplit.current;
+      const other = split?.target === selectedClipId ? split.source : split?.source === selectedClipId ? split.target : null;
+      setSelectedClipId(project.clips.find(c => c.id === other)?.id ?? project.clips[0]!.id);
     }
   }, [project, selectedClipId]);
 
@@ -134,9 +143,22 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
     setDurationInput(project.timing.referenceDurationSec?.toString() ?? '');
   }, [store.currentProjectId, project.versionId, project.timing.referenceDurationSec]);
 
-  const { plan, arrangeExecution, issues } = usePlaybackPlan(
+  const { plan, bonuses, arrangeExecution, issues } = usePlaybackPlan(
     project, selectedClip?.id, guest?.adapterKind === 'sim', options.equipLeadBeats,
   );
+
+  const currentBonus = bonuses.cycles.find(cycle => cycle.clipId === selectedClip?.id);
+  const toggleClipBonus = () => {
+    if (selectedClip) store.update(p => setClipBonus(p, selectedClip.id, !selectedClip.bonus), '片段 Bonus');
+  };
+  const toggleCycleBonus = (cycle: BonusCycle) => {
+    const next = setRepeatBonus(project, cycle.clipId, cycle.repeatIndex, !cycle.selected);
+    if (next === project) return;
+    const target = expandRepeats(next)[cycle.cycleIndex]!.clipId;
+    if (target !== cycle.clipId) bonusSplit.current = { source: cycle.clipId, target };
+    store.commit(next, `第 ${cycle.cycleIndex + 1} 轮 Bonus`);
+    setSelectedClipId(target);
+  };
 
   const tick = bridge.tick;
   const waiting = tick?.mode === 'validating' || tick?.mode === 'preparing' || tick?.mode === 'waitingBoundary';
@@ -443,7 +465,7 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
           />
           <main className="workbench">
             <SongMap cycles={plan.cycles} selectedClipId={selectedClip?.id ?? null} onSelect={setSelectedClipId}
-              durationSec={durationSec} playingId={cursor?.clipId ?? undefined} repeatIndex={cursor?.repeatIndex} progress={tick?.progress} />
+              bonuses={bonuses} onOpenBonus={openBonus} playingId={cursor?.clipId ?? undefined} repeatIndex={cursor?.repeatIndex} progress={tick?.progress} />
             {selectedClip ? <>
               <header className="clip-head">
                 <div className="clip-title">
@@ -506,7 +528,7 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
                 onSetSlotMode={(slotIndex, mode, iconId) => setIcon(selectedClip.id, slotIndex, mode, iconId)}
                 onSetMutes={(slotIndex, ranges) => updateMutes(selectedClip.id, slotIndex, ranges)}
                 onSetSolo={ranges => updateSolo(selectedClip.id, ranges)}
-                onToggleBonus={bonus => store.update(p => setClipBonus(p, selectedClip.id, bonus), '片段 Bonus')}
+                bonus={currentBonus} onOpenBonus={openBonus} onToggleBonus={toggleClipBonus}
                 issues={plan.issues.filter(issue => issue.clipId === selectedClip.id)}
               />
             </> : <div className="empty-composition">使用「新建片段」开始编排，空作品也可以保存。</div>}
@@ -521,8 +543,12 @@ export function CycleWorkspace({ bridge, options, onOptions, store, position, on
             <span className="key-help"><kbd>空格</kbd> 从此片段播放 / 停止</span>
           </footer>
         </div>
-        {panel && <SidePanel title={panel === 'settings' ? '播放设置' : '转场检查'} onClose={() => setPanel(null)}
+        {panel && <SidePanel title={{ settings: '播放设置', inspect: '转场检查', bonus: 'Bonus 过场' }[panel]} onClose={() => setPanel(null)}
           onStop={active ? stop : undefined} notice={banner?.text}>
+          {panel === 'bonus' && selectedClip && (
+            <BonusPanel report={bonuses} occurrences={plan.occurrences} clip={selectedClip} current={currentBonus}
+              onLocate={locateClip} onToggleClip={toggleClipBonus} onToggleCycle={toggleCycleBonus} />
+          )}
           {panel === 'inspect' && (
             <TransitionInspector execution={arrangeExecution} project={project} onLocate={locateClip} />
           )}

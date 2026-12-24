@@ -30,9 +30,13 @@ test('同槽替换及跨槽互换均由设备规划，写入的静音只来自 t
   const composed = cli('compose', source, '-o', output);
   assert.equal(composed.status, 0, composed.stderr);
   assert.doesNotMatch(composed.stdout, /自动补/);
+  assert.match(composed.stdout, /Bonus 已选 0 轮/);
+  const duration = /过场额外时长 0\.00s · 预计总时长 16\.00s/;
+  assert.match(composed.stdout, duration);
   assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), expected);
   const checked = cli('check', output);
   assert.equal(checked.status, 0, checked.stderr);
+  assert.match(checked.stdout, duration);
 });
 
 test('同轮重复使用音色仍然阻塞，失败也不修改任何静音区间', () => {

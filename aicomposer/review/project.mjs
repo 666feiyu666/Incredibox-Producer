@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { bonusOverview } from '../bonuses.mjs';
 import { buildContext, projectSource } from './context.mjs';
 import {
   beatsPerCycleFor, blockingIssues, compileComposition, CYCLE_UNITS,
@@ -8,15 +9,23 @@ import {
 
 const help = withContext => `用法：node aicomposer/${withContext ? 'cli.mjs review' : 'review/project.mjs'} <工程.json> [--cycles 6,27] [--compare 另一工程.json]${withContext ? ' [--notes 记录.json]' : ''}
 只读分析。轮号和重复序号从 1 开始，窗口为 [start,end)，一轮 1000 单位。
---cycles 查看主工程指定轮的逻辑窗口。audible 表示允许发声，solo 表示原生独奏目标。
+--cycles 查看主工程指定轮的逻辑窗口与 bonusInfo。candidates[].missing 列出每组 Bonus 仍缺的音色。audible 表示允许发声，solo 表示原生独奏目标。
 --compare 以主工程为基准，比较同版本工程。moved 表示展开位置改变，含前文增删导致的顺移。
-${withContext ? '--notes 读取同一作品的工作记录。context 仅含当前记录与历史条数，project 为工程报告。\n' : ''}标称秒数不含预热与 Bonus。设备阻塞见工程报告中的 execution.blocking。
+${withContext ? '--notes 读取同一作品的工作记录。context 仅含当前记录与历史条数，project 为工程报告。\n' : ''}nominalSec 不含预热与 Bonus。bonuses.extraSec 仅合计已知增量，unknownCycles 列出无法估时的已选轮次。
+bonuses.estimatedTotalSec 含已选过场，缺少估时依据时为 null。设备阻塞见工程报告中的 execution.blocking。
 操作说明见 docs/handbook.md 的「AI 辅助混音」。`;
 
 const code = id => id === null ? null : 'BEMV'[Math.floor(id / 5)] + String(id % 5 + 1);
 const voices = slots => slots.filter(s => s.iconId !== null).map(s => code(s.iconId)).sort();
 
-function expand(raw) {
+function bonusDetail({ status, match, candidates }) {
+  return {
+    status, match: match?.name ?? null,
+    candidates: candidates.map(({ name, missing, extraSec }) => ({ name, missing: missing.map(code), extraSec })),
+  };
+}
+
+function expand(raw, requested = new Set()) {
   const parsed = parseComposition(raw);
   if (!parsed.ok) throw new Error(parsed.message);
   const { project } = parsed;
@@ -24,7 +33,7 @@ function expand(raw) {
   const [failure] = blockingIssues(plan.issues);
   if (failure) throw new Error(failure.message);
   const execution = planExecution(plan, DEFAULT_DEVICE_CAPABILITIES, { mode: 'arrange' });
-  const bonuses = new Set(project.clips.filter(c => c.bonus).map(c => c.id));
+  const { cycles, summary: bonuses } = bonusOverview(plan);
   const rows = plan.cycles.map(({ occurrence, startStage, points }) => {
     const { cycleIndex, clipId, repeatIndex } = occurrence;
     const windows = points.map(({ unit, stage }, i) => ({
@@ -35,13 +44,14 @@ function expand(raw) {
       solo: code(stage.find(s => s.solo)?.iconId ?? null),
     }));
     return {
-      cycle: cycleIndex + 1, clipId, repeat: repeatIndex + 1, bonus: bonuses.has(clipId),
+      cycle: cycleIndex + 1, clipId, repeat: repeatIndex + 1, bonus: cycles[cycleIndex].selected,
+      ...(requested.has(cycleIndex + 1) && { bonusInfo: bonusDetail(cycles[cycleIndex]) }),
       slots: startStage.map(s => code(s.iconId)), roster: voices(startStage), windows,
     };
   });
   return {
     title: project.title, versionId: project.versionId, grid: beatsPerCycleFor(project.versionId),
-    totalCycles: rows.length, cycleSec: plan.durationSec, nominalSec: execution.totalDurationSec,
+    totalCycles: rows.length, cycleSec: plan.durationSec, nominalSec: execution.totalDurationSec, bonuses,
     execution: { blocking: execution.blocking, issues: execution.issues }, rows,
   };
 }
@@ -115,10 +125,11 @@ function compare(rows, other) {
 }
 
 export function review(raw, { cycles = [], other } = {}) {
-  const { rows, ...summary } = expand(raw);
+  const requested = new Set(cycles);
+  const { rows, ...summary } = expand(raw, requested);
   const report = { ...summary, ...summarize(rows) };
-  if (cycles.length) {
-    report.details = [...new Set(cycles)].map(n => {
+  if (requested.size) {
+    report.details = [...requested].map(n => {
       if (!Number.isInteger(n) || n < 1 || n > rows.length) throw new Error(`轮号超出范围：${n}`);
       return rows[n - 1];
     });

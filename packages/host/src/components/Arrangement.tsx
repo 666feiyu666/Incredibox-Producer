@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { CYCLE_UNITS, SLOT_COUNT, iconMeta, type CyclePlan, type CycleComposition, type ValidationIssue } from '@ic/shared';
+import { CYCLE_UNITS, SLOT_COUNT, iconMeta, type BonusReport, type CyclePlan, type CycleComposition, type ValidationIssue } from '@ic/shared';
 import { Glyph } from './Glyph.tsx';
 import { Button, cx } from './ui.tsx';
 
@@ -118,21 +118,31 @@ export const CyclePreview = memo(function Preview({ cycle }: { cycle: CyclePlan 
   </svg>;
 });
 
-export function SongMap({ cycles, selectedClipId, playingId, onSelect, durationSec, repeatIndex, progress }: Pick<
+export function SongMap({ cycles, selectedClipId, playingId, onSelect, bonuses, onOpenBonus, repeatIndex, progress }: Pick<
   ArrangementProps, 'cycles' | 'selectedClipId' | 'playingId' | 'onSelect'> & {
-  durationSec: number | null; repeatIndex?: number; progress?: number;
+  bonuses: BonusReport; onOpenBonus: () => void; repeatIndex?: number; progress?: number;
 }) {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     first.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [selectedClipId]);
   if (!cycles.length) return null;
-  const seconds = durationSec !== null ? Math.round(durationSec * cycles.length) : null;
+  const seconds = bonuses.estimatedTotalSec === null ? null : Math.round(bonuses.estimatedTotalSec);
+  const matched = bonuses.cycles.filter(c => c.status === 'matched').length;
+  const incomplete = bonuses.cycles.filter(c => c.selected && c.status === 'incomplete').length;
   return <section className="song-map" aria-label="全曲概览">
     <div className="map-caption">
       <h2>全曲概览</h2>
       <span>{cycles.length} 轮</span>
-      {seconds !== null && <span>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>}
+      {seconds !== null ? <span title={bonuses.selectedCount ? '预计总时长（含已选过场）' : '全曲时长'}>
+        {bonuses.selectedCount > 0 && '约 '}{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+      </span> : bonuses.selectedCount > 0 && <span>总时长未知</span>}
+      {(matched > 0 || bonuses.selectedCount > 0) &&
+        <button type="button" className="map-bonus" aria-haspopup="dialog" onClick={onOpenBonus}>
+          <Glyph name="bonus" size={14} />Bonus
+          {bonuses.selectedCount ? ` 已选 ${bonuses.selectedCount} 轮` : ` 可选 ${matched} 轮`}
+          {incomplete > 0 && <strong>{incomplete} 轮组合不完整</strong>}
+        </button>}
       <div className="map-key">
         {['Beats', 'Effects', 'Melodies', 'Voices'].map(name => <span key={name}>
           <i style={{ background: `var(--${name.toLowerCase()})` }} />{name}

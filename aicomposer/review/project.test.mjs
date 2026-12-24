@@ -134,3 +134,110 @@ test('review 参数和输入错误不输出部分报告', t => {
     if (extra[0] === '--compare') assert.match(result.stderr, /同一游戏版本/);
   }
 });
+
+// 仅供离线分析的全程静音样例。前三轮满足条件，第四轮沿用同一阵容并标记过场。
+function silentChoir() {
+  const first = emptyClip('阵容', 'first');
+  const fourth = emptyClip('沿用', 'fourth');
+  first.repeat = 3;
+  fourth.bonus = true;
+  for (const [index, iconId] of [1, 3, 7, 10, 14].entries()) {
+    Object.assign(first.slots[index], { mode: 'set', iconId });
+    for (const clip of [first, fourth]) clip.slots[index].muteRanges = [{ start: 0, end: 1000 }];
+  }
+  return emptyComposition({
+    versionId: 'V1_Alpha', clips: [first, fourth],
+    timing: { referenceDurationSec: 5.333, source: 'manual', confirmed: true },
+  });
+}
+
+test('Bonus 复核只计入已选轮，按组合汇总轮号，默认省略候选明细', t => {
+  const raw = silentChoir();
+  const path = temporaryJson(t, raw);
+  const summary = review(raw);
+  assert.deepEqual(summary.bonusCycles, [4]);
+  assert.deepEqual(summary.bonuses.available, [
+    { name: 'The Choir', extraSec: 16, cycles: [1, 2, 3, 4], selectedCycles: [4] },
+  ]);
+  assert.equal(summary.bonuses.selectedCount, 1);
+  assert.equal(summary.bonuses.extraSec, 16);
+  assert.equal(summary.nominalSec, 4 * 5.333);
+  assert.equal(summary.bonuses.estimatedTotalSec, summary.nominalSec + 16);
+  assert.doesNotMatch(JSON.stringify(summary), /candidates|bonusInfo/);
+  const { details } = review(raw, { cycles: [1, 4] });
+  assert.deepEqual(details.map(d => [d.bonusInfo.match, d.bonus]), [['The Choir', false], ['The Choir', true]]);
+  const result = cli('check', path);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /The Choir 可用第 1–4 轮 · 已选第 4 轮/);
+  assert.match(result.stdout, /过场额外时长 16\.00s · 预计总时长 37\.33s/);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), raw);
+});
+
+test('review --cycles 显示继承来源变更导致的具体缺口，check 给出轮号且不阻塞', t => {
+  const raw = silentChoir();
+  raw.clips[0].slots[4].iconId = 19;
+  const path = temporaryJson(t, raw);
+  const result = cli('review', path, '--cycles', '4');
+  assert.equal(result.status, 0, result.stderr);
+  const { project } = JSON.parse(result.stdout);
+  assert.deepEqual(project.bonuses.incompleteCycles, [4]);
+  assert.deepEqual(project.bonuses.unknownCycles, [4]);
+  assert.equal(project.bonuses.estimatedTotalSec, null);
+  assert.equal(project.details.length, 1);
+  const { bonus, bonusInfo } = project.details[0];
+  assert.equal(bonus, true);
+  assert.equal(bonusInfo.status, 'incomplete');
+  assert.equal(bonusInfo.match, null);
+  assert.deepEqual(bonusInfo.candidates.find(c => c.name === 'The Choir').missing, ['M5']);
+  assert.ok(project.execution.issues.some(issue => issue.code === 'bonus-incomplete' && issue.severity === 'warning'));
+  const check = cli('check', path);
+  assert.equal(check.status, 0, check.stderr);
+  assert.match(check.stdout, /已选但组合不完整：第 4 轮/);
+  assert.match(check.stdout, /过场额外时长 未知 · 预计总时长 未知/);
+});
+
+test('部分过场未知时仅保留已知增量，缺少基础时长时也不推算全曲时长', t => {
+  const raw = silentChoir();
+  raw.clips[0].bonus = true;
+  Object.assign(raw.clips[1].slots[4], { mode: 'set', iconId: 19 });
+  const report = review(raw);
+  assert.equal(report.bonuses.extraSec, 3 * 16);
+  assert.equal(report.bonuses.unknownCount, 1);
+  assert.deepEqual(report.bonuses.unknownCycles, [4]);
+  assert.equal(report.bonuses.estimatedTotalSec, null);
+  const result = cli('check', temporaryJson(t, raw));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /已知 48\.00s，另有 1 轮未知 · 预计总时长 未知/);
+
+  const unconfirmed = silentChoir();
+  unconfirmed.timing.confirmed = false;
+  const { bonuses } = review(unconfirmed);
+  assert.equal(bonuses.extraSec, 16);
+  assert.equal(bonuses.unknownCount, 0);
+  assert.equal(bonuses.estimatedTotalSec, null);
+});
+
+test('未知版本保留手动标记，不虚构缺失音色或时长', t => {
+  const raw = { ...silentChoir(), versionId: 'V9_Wekiddy' };
+  const report = review(raw, { cycles: [4] });
+  assert.deepEqual(report.bonusCycles, [4]);
+  assert.equal(report.bonuses.catalogKnown, false);
+  assert.deepEqual(report.bonuses.unknownCycles, [4]);
+  assert.deepEqual(report.bonuses.incompleteCycles, []);
+  assert.equal(report.bonuses.estimatedTotalSec, null);
+  assert.deepEqual(report.details[0].bonusInfo, { status: 'unknown', match: null, candidates: [] });
+  const result = cli('check', temporaryJson(t, raw));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /组合未知，保留手动选择/);
+  assert.match(result.stdout, /已选但无法估时：第 4 轮/);
+  assert.doesNotMatch(result.stdout, /bonus-incomplete|额外时长 0/);
+});
+
+test('空工程没有可供判断的轮次，不把已知版本误报为未知', t => {
+  const raw = emptyComposition({ versionId: 'V1_Alpha' });
+  assert.equal(review(raw).bonuses.catalogKnown, null);
+  const result = cli('check', temporaryJson(t, raw));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Bonus 暂无片段/);
+  assert.doesNotMatch(result.stdout, /组合未知/);
+});

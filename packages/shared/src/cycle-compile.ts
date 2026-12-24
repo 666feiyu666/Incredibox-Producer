@@ -14,6 +14,7 @@ import {
   type DesiredStage,
   type ValidationIssue,
 } from './cycle-project.ts';
+import { selectedBonusWarning } from './cycle-bonus.ts';
 import { clampRepeat, confirmedDuration } from './cycle/model.ts';
 import type { ActionType, CompositionProject, CueEvent } from './types.ts';
 import { SLOT_COUNT } from './types.ts';
@@ -281,7 +282,12 @@ export function compileComposition(project: CycleComposition, options: ExpandOpt
       cursor = evaluated.slots;
     }
 
-    cycles.push({ occurrence, iconBase, startStage: startStage.slots, boundaryChanges, points });
+    const cycle = { occurrence, iconBase, startStage: startStage.slots, boundaryChanges, points };
+    cycles.push(cycle);
+    if (clip.bonus) {
+      const warning = selectedBonusWarning(project.versionId, cycle);
+      if (warning) issues.push(warning);
+    }
     previousEndStage = cursor;
     base = startStage.slots.map(slot => slot.iconId);
 

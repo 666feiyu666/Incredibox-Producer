@@ -49,6 +49,14 @@ audible(s,u) = hasIcon(s) && !muted(s,u)
 - `bonus: true` 表示每次重复都在轮尾请求游戏播放就绪动画。能否触发由[实际舞台](./game-control.md#舞台操作)决定。
 - 撤销以编辑动作为单位。撤销后再编辑会清空重做记录。
 
+## Bonus 组合与估时
+
+[组合检测](../packages/shared/src/cycle-bonus.ts)使用每轮解析完 `hold` 的在场音色集合。集齐所需音色即匹配，额外角色、槽位顺序、静音与独奏不改变匹配结果。编辑、排序或切换版本后重新计算，匹配本身不会勾选过场。作品只保存作者的 `bonus` 开关，过场名称随阵容和版本确定。
+
+V1 Alpha 的 The Choir、The Sailor 和 Santa 每次过场约增加 16 秒，包含动画与恢复循环的等待，依据见[实测记录](../.agents/skills/aicomposer/references/versions/V1_Alpha.md#实测时间与复核)。全曲预计时长等于标称时长加上已选轮次的过场增量，另计起播预热和等待。
+
+已选轮次缺少组合音色时，编译器给出可定位的提示，保留选择。没有对应版本资料时，组合显示为未知。未确认循环时长或有任一已选轮无法估时时，预计总时长为未知，已知过场的增量单独合计。
+
 ## 逻辑编译
 
 [逻辑编译器](../packages/shared/src/cycle-compile.ts)展开重复并解析音色继承，按每轮起点及区间边界计算[角色状态](../packages/shared/src/cycle/stage.ts)与变化。指令携带 `clipId / repeatIndex / unit / slotIndex`，内部索引从 0 起，界面从 1 起。

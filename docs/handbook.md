@@ -84,6 +84,8 @@ node aicomposer/cli.mjs check aicomposer/review/fixtures/review.v2.json
 | --- | --- |
 | `context` | 来源、版本、资料路径、用户目标、当前快照与 `historyCount`。省略历史正文。资料路径按 `references/versions/<versionId>.md` 精确匹配已知版本，缺少资料时为 `null` |
 | `project.execution` | 查看 `blocking` 与 `issues`。设备阻塞时保留逻辑报告。自动化需要按退出码阻止起播时用 `check` |
+| `project.bonuses` | `available` 按过场列出匹配和已选的轮号。`incompleteCycles` 列出已选但组合不全的轮次，`unknownCycles` 列出无法估时的已选轮次。`extraSec` 只合计已知增量，`estimatedTotalSec` 为[预计总时长](./music-project.md#bonus-组合与估时)，未知时为 `null` |
+| `project.details[].bonusInfo` | 用 `--cycles` 查看指定轮的匹配状态和名称。`candidates[].missing` 按 B、E、M、V 代号列出缺少的音色 |
 | `project.coverage` | 分角色统计在场轮数、逻辑可听时长和独奏目标时长。百分比分母为整曲展开轮数乘每轮单位数 |
 | `project.repeated`、`project.variants` | 按音色集合和 Bonus 标记分组，忽略槽位顺序。分别列出窗口完全一致的轮次与同一阵容下的不同窗口 |
 | `project.silentCycles` | 出现过全场静音窗口的轮次，整轮静音和局部静音都计入 |
@@ -121,7 +123,7 @@ node aicomposer/cli.mjs check aicomposer/review/fixtures/review.v2.json
 
 ### 校验与播放
 
-`node aicomposer/cli.mjs check <工程>` 报告标称时长、逻辑指令和设备规划问题。预热、等待和 Bonus 耗时另计。
+`node aicomposer/cli.mjs check <工程>` 报告标称时长、逻辑指令和设备规划问题。Bonus 摘要另列可用组合、已选轮次、过场增量和预计总时长。`compose` 完成后也显示摘要，`play` 在有过场标记时先打印摘要。
 
 `node aicomposer/cli.mjs play <工程> [--timeout <毫秒>] [--url <地址>]` 默认连 `ws://127.0.0.1:9451/host`。起播前核对版本和舞台。默认逐轮检查停滞，显式超时限制整次运行。按运行 ID 等待自然结束，取消、失败、超时、断线或控制器重载均报错。核对角色和收尾用[真机验收](#真机验收)。
 

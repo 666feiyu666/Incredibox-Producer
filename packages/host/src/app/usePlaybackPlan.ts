@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  DEFAULT_DEVICE_CAPABILITIES, SIM_CAPABILITIES, blockingIssues, compileComposition, planExecution,
+  DEFAULT_DEVICE_CAPABILITIES, SIM_CAPABILITIES, analyzeBonuses, blockingIssues, compileComposition, planExecution,
   type CycleComposition,
 } from '@ic/shared';
 
@@ -13,6 +13,7 @@ export function usePlaybackPlan(
 ) {
   const capabilities = simulated ? SIM_CAPABILITIES : DEFAULT_DEVICE_CAPABILITIES;
   const plan = useMemo(() => compileComposition(project), [project]);
+  const bonuses = useMemo(() => analyzeBonuses(plan), [plan]);
   const full = useMemo(() => planExecution(plan, capabilities, { equipLeadBeats }),
     [plan, capabilities, equipLeadBeats]);
   const single = useMemo(() => compileComposition(project, { clipId, maxCycles: 1 }), [project, clipId]);
@@ -28,5 +29,5 @@ export function usePlaybackPlan(
       loop: blockingIssues(loop.issues)[0]?.message,
     };
   }, [plan, clipId, full, single, capabilities, equipLeadBeats]);
-  return { plan, arrangeExecution: full, issues };
+  return { plan, bonuses, arrangeExecution: full, issues };
 }

@@ -7,6 +7,7 @@ export * from './serialize.ts';
 export * from './cycle-project.ts';
 export * from './cycle-edits.ts';
 export * from './cycle-compile.ts';
+export { analyzeBonuses, type BonusCandidate, type BonusCycle, type BonusReport } from './cycle-bonus.ts';
 export * from './cycle-execution.ts';
 export * from './library.ts';
 export * from './library-protocol.ts';
